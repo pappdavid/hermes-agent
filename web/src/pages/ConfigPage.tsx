@@ -62,6 +62,7 @@ const CATEGORY_ICONS: Record<
 > = {
   general: Settings,
   agent: Bot,
+  learning: Brain,
   terminal: Monitor,
   display: Palette,
   delegation: Users,

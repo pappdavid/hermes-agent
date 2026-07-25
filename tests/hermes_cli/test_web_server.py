@@ -2641,6 +2641,23 @@ class TestWebServerEndpoints:
         assert len(data["category_order"]) > 0
         assert "general" in data["category_order"]
 
+    def test_config_schema_groups_self_learning_controls(self):
+        """Dashboard Settings exposes the existing skill-learning controls together.
+
+        The controls must remain normal profile-scoped config fields: this test
+        verifies the schema contract rather than a dashboard-only special case.
+        """
+        resp = self.client.get("/api/config/schema")
+        assert resp.status_code == 200
+        data = resp.json()
+        fields = data["fields"]
+
+        assert "learning" in data["category_order"]
+        assert fields["skills.creation_nudge_interval"]["category"] == "learning"
+        assert fields["skills.write_approval"]["category"] == "learning"
+        assert fields["curator.enabled"]["category"] == "learning"
+        assert fields["curator.consolidate"]["category"] == "learning"
+
     def _schema_provider_options(self, key):
         resp = self.client.get("/api/config/schema")
         assert resp.status_code == 200

@@ -563,6 +563,10 @@ export const api = {
     fetchJSON<CronJob[]>(`/api/cron/jobs?profile=${encodeURIComponent(profile)}`),
   getCronDeliveryTargets: () =>
     fetchJSON<{ targets: CronDeliveryTarget[] }>("/api/cron/delivery-targets"),
+  getCronJobRuns: (id: string, profile = "default", limit = 50) =>
+    fetchJSON<CronJobRunsResponse>(
+      `/api/cron/jobs/${encodeURIComponent(id)}/runs?profile=${encodeURIComponent(profile)}&limit=${limit}`,
+    ),
   createCronJob: (job: CronJobMutation, profile = "default") =>
     fetchJSON<CronJob>(`/api/cron/jobs?profile=${encodeURIComponent(profile)}`, {
       method: "POST",
@@ -2169,6 +2173,17 @@ export interface CronJob {
   last_status?: string | null;
   last_error?: string | null;
   last_delivery_error?: string | null;
+}
+
+export interface CronJobRun extends SessionInfo {
+  end_reason: string | null;
+  archived: boolean;
+  profile?: string | null;
+}
+
+export interface CronJobRunsResponse {
+  runs: CronJobRun[];
+  limit: number;
 }
 
 export interface CronDeliveryTarget {

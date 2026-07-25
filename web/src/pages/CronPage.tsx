@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { Clock, Pause, Pencil, Play, Trash2, X, Zap } from "lucide-react";
+import { Clock, History, Pause, Pencil, Play, Trash2, X, Zap } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { Badge } from "@nous-research/ui/ui/components/badge";
 import { Button } from "@nous-research/ui/ui/components/button";
 import { Select, SelectOption } from "@nous-research/ui/ui/components/select";
@@ -297,6 +298,10 @@ function CronAdvancedFields({
               value={form.context_from}
               onChange={(e) => update("context_from", e.target.value)}
             />
+            <p className="text-xs text-muted-foreground">
+              On its next run, Hermes receives the latest output from each listed job in
+              this profile as context. This does not write to persistent memory.
+            </p>
           </div>
           <div className="grid gap-1">
             <Label htmlFor={`${idPrefix}-toolsets`}>enabled_toolsets</Label>
@@ -509,6 +514,7 @@ const STATUS_TONE: Record<string, "success" | "warning" | "destructive"> = {
 };
 
 export default function CronPage() {
+  const navigate = useNavigate();
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [profiles, setProfiles] = useState<ProfileInfo[]>([]);
   const [selectedProfile, setSelectedProfile] = useState("all");
@@ -742,24 +748,34 @@ export default function CronPage() {
     ),
   });
 
-  // Put "Create" button in page header
+  // Put results and create actions in the page header.
   useLayoutEffect(() => {
     setEnd(
-      <Button
-        className="uppercase"
-        size="sm"
-        onClick={() => {
-          setCreateProfile(selectedProfile === "all" ? "default" : selectedProfile);
-          setCreateModalOpen(true);
-        }}
-      >
-        {t.common.create}
-      </Button>,
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          outlined
+          prefix={<History className="h-4 w-4" />}
+          onClick={() => navigate("/cron/results")}
+        >
+          Results
+        </Button>
+        <Button
+          className="uppercase"
+          size="sm"
+          onClick={() => {
+            setCreateProfile(selectedProfile === "all" ? "default" : selectedProfile);
+            setCreateModalOpen(true);
+          }}
+        >
+          {t.common.create}
+        </Button>
+      </div>,
     );
     return () => {
       setEnd(null);
     };
-  }, [setEnd, t.common.create, loading, selectedProfile]);
+  }, [navigate, setEnd, t.common.create, selectedProfile]);
 
   if (loading) {
     return (
@@ -1064,6 +1080,20 @@ export default function CronPage() {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    ghost
+                    size="icon"
+                    title="View run history"
+                    aria-label="View run history"
+                    onClick={() =>
+                      navigate(
+                        `/cron/results/${encodeURIComponent(job.id)}?profile=${encodeURIComponent(profile)}`,
+                      )
+                    }
+                  >
+                    <History />
+                  </Button>
+
                   <Button
                     ghost
                     size="icon"

@@ -1498,6 +1498,36 @@ def _current_session_platform_hint() -> str:
         return ""
 
 
+def _is_lazy_loading_enabled() -> bool:
+    """Check whether skills.lazy_loading is enabled in config.yaml."""
+    try:
+        from hermes_cli.config import load_config
+        return bool(load_config().get("skills", {}).get("lazy_loading", False))
+    except Exception:
+        return False
+
+
+def _build_lazy_skills_prompt() -> str:
+    """Emit a minimal skills prompt for lazy loading mode.
+
+    The model gets only the ``skill_search`` tool interface — no catalogue,
+    no SKILL.md bodies.  A cheap auxiliary LLM handles retrieval outside the
+    main model's context.
+    """
+    return (
+        "## Skills (lazy loading)\n"
+        "Skills are NOT listed here. To find relevant skills, call "
+        'skill_search(task="<your task>") — it returns skill IDs with '
+        "confidence scores. Then load the full skill with "
+        'skill_view(name="<skill_id>").\n'
+        "Call skill_search BEFORE attempting a task that might benefit from "
+        "specialized knowledge, workflows, or conventions. Load the skills it "
+        "returns with skill_view and follow their instructions.\n"
+        "If a skill has issues, fix it with skill_manage(action='patch').\n"
+        "After difficult/iterative tasks, offer to save as a skill."
+    )
+
+
 def build_skills_system_prompt(
     available_tools: "set[str] | None" = None,
     available_toolsets: "set[str] | None" = None,
@@ -1528,6 +1558,14 @@ def build_skills_system_prompt(
 
     if not skills_dir.exists() and not external_dirs:
         return ""
+
+    # ── Lazy loading early return ─────────────────────────────────────
+    # When skills.lazy_loading is enabled, emit a minimal prompt that
+    # tells the model to use skill_search instead of injecting the full
+    # catalogue.  The catalogue and retrieval LLM calls stay outside the
+    # main model's context.
+    if _is_lazy_loading_enabled():
+        return _build_lazy_skills_prompt()
 
     # ── Layer 1: in-process LRU cache ─────────────────────────────────
     # Include the resolved platform so per-platform disabled-skill lists

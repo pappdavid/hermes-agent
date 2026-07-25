@@ -1738,6 +1738,20 @@ DEFAULT_CONFIG = {
             "extra_body": {},
             "reasoning_effort": "",  # per-task thinking level: none|minimal|low|medium|high|xhigh|max|ultra (empty = provider default)
         },
+        # Skill retrieval — cheap auxiliary LLM that ranks the skill
+        # catalogue for the lazy-loading path (skills.lazy_loading: true).
+        # "auto" = main chat model; override with a fast, inexpensive model
+        # (e.g. openrouter google/gemini-3-flash-preview, haiku) since this
+        # is a short structured-JSON call that runs on every skill_search.
+        "skill_retrieval": {
+            "provider": "auto",
+            "model": "",
+            "base_url": "",
+            "api_key": "",
+            "timeout": 15,
+            "extra_body": {},
+            "reasoning_effort": "",  # per-task thinking level: none|minimal|low|medium|high|xhigh|max|ultra (empty = provider default)
+        },
         # Curator — skill-usage review fork. Timeout is generous because the
         # review pass can take several minutes on reasoning models (umbrella
         # building over hundreds of candidate skills). "auto" = use main chat

@@ -906,6 +906,55 @@ _SCHEMA_OVERRIDES: Dict[str, Dict[str, Any]] = {
         "type": "boolean",
         "description": "Run the local browser in headed mode (visible window). Also keeps the window open between turns; idle sessions are still reaped after browser.inactivity_timeout.",
     },
+    # Learning controls are existing profile-scoped settings. Group the
+    # skill-creation prompt, review gate, and curator lifecycle together so
+    # Dashboard Settings exposes the bounded learning policy in one place.
+    "skills.creation_nudge_interval": {
+        "type": "number",
+        "description": "Prompt the agent to consider saving a reusable skill after this many tool-calling iterations (0 disables prompts)",
+        "category": "learning",
+    },
+    "skills.write_approval": {
+        "type": "boolean",
+        "description": "Stage agent-created skill changes for review instead of applying them immediately",
+        "category": "learning",
+    },
+    "curator.enabled": {
+        "description": "Run periodic bounded skill maintenance; disabling it prevents automatic stale/archive transitions and any opted-in consolidation",
+        "category": "learning",
+    },
+    "curator.interval_hours": {
+        "description": "Hours between periodic skill-maintenance runs",
+        "category": "learning",
+    },
+    "curator.min_idle_hours": {
+        "description": "Require this many idle hours before maintaining a skill",
+        "category": "learning",
+    },
+    "curator.stale_after_days": {
+        "description": "Mark skills stale after this many unused days",
+        "category": "learning",
+    },
+    "curator.archive_after_days": {
+        "description": "Archive skills after this many unused days",
+        "category": "learning",
+    },
+    "curator.consolidate": {
+        "description": "Enable the opt-in auxiliary-model pass that consolidates overlapping agent-created skills",
+        "category": "learning",
+    },
+    "curator.prune_builtins": {
+        "description": "Allow maintenance to archive unused bundled skills as well as agent-created skills",
+        "category": "learning",
+    },
+    "curator.backup.enabled": {
+        "description": "Back up skill changes before curator maintenance",
+        "category": "learning",
+    },
+    "curator.backup.keep": {
+        "description": "Number of curator backups to retain",
+        "category": "learning",
+    },
 }
 
 # Categories with fewer fields get merged into "general" to avoid tab sprawl.
@@ -944,7 +993,7 @@ _CATEGORY_MERGE: Dict[str, str] = {
 
 # Display order for tabs — unlisted categories sort alphabetically after these.
 _CATEGORY_ORDER = [
-    "general", "agent", "terminal", "display", "delegation",
+    "general", "agent", "learning", "terminal", "display", "delegation",
     "memory", "compression", "security", "browser", "voice",
     "tts", "stt", "logging", "discord", "auxiliary",
 ]
