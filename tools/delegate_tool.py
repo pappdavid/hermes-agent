@@ -3331,6 +3331,44 @@ def _load_config() -> dict:
         return {}
 
 
+def _get_agent_presets() -> dict:
+    """Read agent_presets from the active Hermes config (top-level key).
+
+    Returns a dict mapping preset name → preset config dict, or empty dict
+    when absent/invalid.  Each preset config carries keys such as
+    ``provider``, ``model``, ``reasoning_effort``, ``max_tokens``,
+    ``auto_trigger``, and ``description``.
+
+    The caller is responsible for merging defaults and validating the
+    structure — this function returns whatever the user has in config.yaml
+    (or the empty default).
+    """
+    cfg = _load_full_config()
+    raw = cfg.get("agent_presets")
+    return raw if isinstance(raw, dict) else {}
+
+
+def _load_full_config() -> dict:
+    """Load the *full* Hermes config dict (not just the delegation sub-dict).
+
+    Follows the same priority strategy as ``_load_config()`` but returns the
+    whole merged config so callers can read top-level keys (e.g.
+    ``agent_presets``) that live outside the ``delegation`` section.
+    """
+    prefer_legacy = os.environ.get("HERMES_IGNORE_USER_CONFIG") == "1"
+    if not prefer_legacy:
+        try:
+            from hermes_cli.config import load_config_readonly
+            return load_config_readonly()
+        except Exception:
+            pass
+    try:
+        from cli import CLI_CONFIG
+        return dict(CLI_CONFIG)
+    except Exception:
+        return {}
+
+
 # ---------------------------------------------------------------------------
 # OpenAI Function-Calling Schema
 # ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ Pure helpers that read the agent's state.  AIAgent keeps thin forwarders.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any, Dict, List, Optional
 
@@ -48,6 +49,8 @@ from agent.prompt_builder import (
 from agent.runtime_cwd import resolve_context_cwd
 from hermes_constants import get_hermes_home
 from utils import is_truthy_value
+
+logger = logging.getLogger(__name__)
 
 
 def _ra():
@@ -541,6 +544,34 @@ def build_system_prompt(agent: Any, system_message: Optional[str] = None) -> str
     """
     parts = build_system_prompt_parts(agent, system_message=system_message)
     joined = "\n\n".join(p for p in (parts["stable"], parts["context"], parts["volatile"]) if p)
+
+    # Record prompt size metrics for observability.  Best-effort — never
+    # blocks the prompt build if the tracker import or call fails.
+    try:
+        from agent.prompt_size_tracker import record_prompt_size, SystemPromptSnapshot
+        snapshot = SystemPromptSnapshot.from_prompt_parts(
+            stable=parts.get("stable", ""),
+            context=parts.get("context", ""),
+            volatile=parts.get("volatile", ""),
+            is_lazy_skills=(
+                getattr(agent, "_is_lazy_skills", False)
+                or bool(getattr(agent, "_skills_prompt_lazy", None))
+            ),
+            has_soul=getattr(agent, "_soul_loaded", False),
+            has_context_files=bool(parts.get("context", "")),
+        )
+        _sid = getattr(agent, "session_id", None) or ""
+        if _sid:
+            record_prompt_size(
+                session_id=_sid,
+                snapshot=snapshot,
+                platform=getattr(agent, "platform", "") or "",
+                model=getattr(agent, "model", "") or "",
+                provider=getattr(agent, "provider", "") or "",
+                tool_count=len(getattr(agent, "tools", []) or []),
+            )
+    except Exception:
+        logger.debug("Prompt size tracking skipped", exc_info=True)
 
     # Surface context-file truncation warnings through the normal agent status
     # channel so gateway/CLI users see them in chat instead of only in logs.

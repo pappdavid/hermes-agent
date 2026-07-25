@@ -90,7 +90,10 @@ class PtySession:
         self.last_detached_at = None
         snap = self.buffer.snapshot()
         if snap:
-            await ws.send_bytes(snap)
+            try:
+                await ws.send_bytes(snap)
+            except Exception:
+                pass
 
     def detach(self, ws) -> None:
         # Only the currently-attached socket may mark the session detached.

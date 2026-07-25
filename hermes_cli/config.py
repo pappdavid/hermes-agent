@@ -2380,6 +2380,18 @@ DEFAULT_CONFIG = {
         "subagent_auto_approve": False,
     },
 
+    # Agent presets — named configurations for delegate_task subagents
+    # that map to distinct provider:model pairs, reasoning budgets, and
+    # auto-trigger flags. Override in config.yaml to set provider, model,
+    # reasoning_effort, max_tokens, description, and auto_trigger for
+    # each preset. Use like `delegate_task(preset="developer", ...)`.
+    "agent_presets": {
+        "developer": {"auto_trigger": False},
+        "planner": {"auto_trigger": False},
+        "evaluator": {"auto_trigger": False},
+        "retriever": {"auto_trigger": False},
+    },
+
     # Ephemeral prefill messages file — JSON list of {role, content} dicts
     # injected at the start of every API call for few-shot priming.
     # Never saved to sessions, logs, or trajectories.
@@ -2438,6 +2450,14 @@ DEFAULT_CONFIG = {
         # before the agent sees it.  Lets skill authors reference bundled
         # scripts without the agent having to join paths.
         "template_vars": True,
+        # When true, the full skill catalogue is NOT injected into the system
+        # prompt.  Instead the model receives a minimal ``skill_search`` tool
+        # that delegates retrieval to a cheap auxiliary LLM (see
+        # ``auxiliary.skill_retrieval`` in config).  The catalogue and
+        # retrieval LLM calls stay outside the main model's context.  When
+        # false (default), the full skill index is built into the system
+        # prompt as before.
+        "lazy_loading": False,
         # Pre-execute inline shell snippets written as !`cmd` in SKILL.md
         # body.  Their stdout is inlined into the skill message before the
         # agent reads it, so skills can inject dynamic context (dates, git
