@@ -325,6 +325,10 @@ export default function McpPage() {
   return (
     <div className="flex flex-col gap-6">
       <Toast toast={toast} />
+      <section className="border border-border bg-card/50 p-4 sm:p-5">
+        <p className="font-mono-ui text-[10px] uppercase tracking-[0.16em] text-text-tertiary">Tool connection catalogue</p>
+        <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between"><div><h2 className="text-lg font-semibold">Connect, authenticate, test, then enable</h2><p className="mt-1 max-w-3xl text-sm text-text-secondary">Use the live server inventory and maintained catalog below; diagnostics and recovery guidance remain tied to actual connection results.</p></div><div className="font-mono-ui text-xs text-text-tertiary">{servers.length} configured · {catalog.length} catalog entries</div></div>
+      </section>
 
       <DeleteConfirmDialog
         open={serverDelete.isOpen}

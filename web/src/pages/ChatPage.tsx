@@ -1408,6 +1408,9 @@ export default function ChatPage({ isActive = true }: { isActive?: boolean }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <PluginSlot name="chat:top" />
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-2 border border-border bg-card/50 px-3 py-2">
+        <div><p className="font-mono-ui text-[10px] uppercase tracking-[.14em] text-text-tertiary">Command workspace</p><p className="mt-0.5 text-xs text-text-secondary">Conversation, runtime context, and tool evidence stay readable without exposing private reasoning.</p></div>
+      </div>
       {mobileModelToolsPortal}
 
       {visibleBanner && (

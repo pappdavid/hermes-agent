@@ -136,7 +136,7 @@ export default function PairingPage() {
     : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <main className="flex min-w-0 max-w-full flex-col gap-6" aria-label="Pairing approvals">
       <Toast toast={toast} />
 
       <DeleteConfirmDialog
@@ -154,7 +154,7 @@ export default function PairingPage() {
       />
 
       {/* Pending requests */}
-      <div className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3" aria-label="Pending pairing requests">
         <H2
           variant="sm"
           className="flex items-center gap-2 text-muted-foreground"
@@ -215,10 +215,10 @@ export default function PairingPage() {
             </Card>
           );
         })}
-      </div>
+      </section>
 
       {/* Approved users */}
-      <div className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3" aria-label="Approved users">
         <H2
           variant="sm"
           className="flex items-center gap-2 text-muted-foreground"
@@ -270,7 +270,7 @@ export default function PairingPage() {
             </Card>
           );
         })}
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

@@ -1222,8 +1222,14 @@ export default function ModelsPage() {
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-6">
       <PluginSlot name="models:top" />
-
-      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+      <section className="border border-border bg-card/50 p-4 sm:p-5">
+        <p className="font-mono-ui text-[10px] uppercase tracking-[0.16em] text-text-tertiary">Model decision surface</p>
+        <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
+          <div><h2 className="text-lg font-semibold">Choose the default, then review downstream impact</h2><p className="mt-1 max-w-3xl text-sm text-text-secondary">Main, auxiliary, and mixture assignments remain separate decisions. Assignments below use the existing confirmation flow before any configuration is applied.</p></div>
+          <div className="font-mono-ui text-xs text-text-tertiary">Window: {days} days · source: observed sessions</div>
+        </div>
+      </section>
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(19rem,.8fr)_minmax(0,1.2fr)]">
         <ModelSettingsPanel
           aux={aux}
           refreshKey={saveKey}
@@ -1312,7 +1318,9 @@ export default function ModelsPage() {
       {data && (
         <>
           {data.models.length > 0 ? (
-            <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <section className="min-w-0 border border-border bg-card/30 p-3 sm:p-4">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><p className="font-mono-ui text-[10px] uppercase tracking-[0.14em] text-text-tertiary">Comparison & impact</p><h3 className="mt-1 font-semibold">Observed candidates</h3></div><p className="text-xs text-text-secondary">Use “Use as” to stage an assignment through the existing review confirmation.</p></div>
+            <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {data.models.map((m, i) => (
                 <ModelCard
                   key={`${m.model}:${m.provider}`}
@@ -1325,6 +1333,7 @@ export default function ModelsPage() {
                 />
               ))}
             </div>
+            </section>
           ) : (
             <Card>
               <CardContent className="py-12">

@@ -966,7 +966,12 @@ export default function CronPage() {
 
       {view === "jobs" && (
       <div className="flex flex-col gap-3">
+        <section className="border border-border bg-card/50 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono-ui text-[10px] uppercase tracking-[0.16em] text-text-tertiary">Schedule ledger</p>
+            <p className="mt-1 max-w-2xl text-sm text-text-secondary">Next execution, delivery health, and run evidence are kept together so an operator can verify a schedule before changing it.</p>
+          </div>
           <H2
             variant="sm"
             className="flex items-center gap-2 text-muted-foreground"
@@ -991,6 +996,7 @@ export default function CronPage() {
             </Select>
           </div>
         </div>
+        </section>
 
         {jobs.length === 0 && (
           <Card>
@@ -1015,8 +1021,8 @@ export default function CronPage() {
             : [];
 
           return (
-            <Card key={jobKey}>
-              <CardContent className="flex items-start gap-4 py-4">
+            <Card key={jobKey} className="border-l-2 border-l-primary/60">
+              <CardContent className="grid gap-4 py-4 lg:grid-cols-[minmax(0,1fr)_auto]">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="font-medium text-sm truncate">
@@ -1055,7 +1061,7 @@ export default function CronPage() {
                       {truncateText(promptText, 100)}
                     </p>
                   )}
-                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                  <div className="mt-3 grid gap-2 border-y border-border/60 py-2 text-xs text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
                     <span className="font-mono-ui">
                       {getJobScheduleDisplay(job, scheduleDescribeStrings)}
                     </span>
@@ -1079,7 +1085,7 @@ export default function CronPage() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1 shrink-0 lg:self-start">
                   <Button
                     ghost
                     size="icon"

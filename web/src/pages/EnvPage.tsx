@@ -893,6 +893,7 @@ export default function EnvPage() {
 
   const totalProviders = providerGroups.length;
   const configuredProviders = providerGroups.filter((g) => g.hasAnySet).length;
+  const configuredKeys = Object.values(vars).filter((info) => info.is_set).length;
 
   const pendingClearKey = keyClear.pendingId;
   const pendingKeyDescription =
@@ -933,6 +934,21 @@ export default function EnvPage() {
           {showAdvanced ? t.env.hideAdvanced : t.env.showAdvanced}
         </Button>
       </div>
+      <section
+        aria-label="Credential inventory safeguards"
+        className="flex flex-col gap-2 border border-border bg-muted/15 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div>
+          <h2 className="font-mondwest text-display text-sm tracking-wide">Redacted credential inventory</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {configuredKeys} configured value{configuredKeys === 1 ? "" : "s"}. Values stay masked until you explicitly reveal one; removal requires confirmation.
+          </p>
+        </div>
+        <div role="status" aria-live="polite" className="text-xs text-text-secondary">
+          {saving ? `Saving ${saving}…` : keyClear.isDeleting ? "Removing credential…" : "Choose Set, then Save to persist a mutation."}
+        </div>
+      </section>
+
 
       <div id="section-oauth">
         <OAuthProvidersCard

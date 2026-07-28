@@ -281,6 +281,7 @@ export default function ProfileBuilderPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 p-4">
+      <section className="border border-border bg-card/50 p-4"><p className="font-mono-ui text-[10px] uppercase tracking-[.15em] text-text-tertiary">Safe profile setup</p><p className="mt-1 text-sm text-text-secondary">Stage identity, runtime, and access settings before creating a profile. Existing validation and API errors remain in each step.</p></section>
       <div className="flex items-center justify-between">
         <H2>New profile</H2>
         <Button ghost onClick={() => navigate("/profiles")}>

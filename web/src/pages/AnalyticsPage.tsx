@@ -413,6 +413,7 @@ export default function AnalyticsPage() {
   // local token counts exclude auxiliary calls and provider retries, so
   // they diverge from provider billing in ways that mislead users.
   const [showTokens, setShowTokens] = useState<boolean | null>(null);
+  const [view, setView] = useState<"skyline" | "ledger">("skyline");
   const { t } = useI18n();
   const { setAfterTitle, setEnd } = usePageHeader();
 
@@ -538,7 +539,20 @@ export default function AnalyticsPage() {
 
       {showTokens && data && (
         <>
-          <div className="grid gap-6 lg:grid-cols-2">
+          <section className="border border-border bg-card/50 p-4 sm:p-5">
+            <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+              <div>
+                <p className="font-mono-ui text-[10px] uppercase tracking-[0.16em] text-text-tertiary">Provider × day workbench</p>
+                <h2 className="mt-1 text-lg font-semibold">Usage ledger with source-backed evidence</h2>
+                <p className="mt-1 max-w-2xl text-sm text-text-secondary">Daily activity is the primary selection surface. Provider and model rows below expose the observed source behind each aggregate.</p>
+              </div>
+              <div className="flex gap-1 border border-border p-1 text-xs">
+                <button type="button" onClick={() => setView("skyline")} className={view === "skyline" ? "bg-primary px-3 py-1.5 text-primary-foreground" : "px-3 py-1.5 text-text-secondary"}>Skyline</button>
+                <button type="button" onClick={() => setView("ledger")} className={view === "ledger" ? "bg-primary px-3 py-1.5 text-primary-foreground" : "px-3 py-1.5 text-text-secondary"}>Ledger</button>
+              </div>
+            </div>
+          </section>
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(18rem,.8fr)]">
             <Card>
               <CardContent className="py-6">
                 <Stats
@@ -572,12 +586,27 @@ export default function AnalyticsPage() {
                 />
               </CardContent>
             </Card>
-
-            <TokenBarChart daily={data.daily} />
+            <Card>
+              <CardContent className="py-6">
+                <p className="font-mono-ui text-[10px] uppercase tracking-[0.14em] text-text-tertiary">Evidence scope</p>
+                <p className="mt-2 text-sm text-text-secondary">The visual uses only local successful-response usage records. Compare provider billing before treating costs as authoritative.</p>
+                <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                  <div><p className="text-text-tertiary">Observed models</p><p className="font-mono-ui text-lg">{data.by_model.length}</p></div>
+                  <div><p className="text-text-tertiary">Tracked days</p><p className="font-mono-ui text-lg">{data.daily.length}</p></div>
+                </div>
+              </CardContent>
+            </Card>
           </div>
-
-          <DailyTable daily={data.daily} />
-          <ModelTable models={data.by_model} />
+          {view === "skyline" ? <TokenBarChart daily={data.daily} /> : <DailyTable daily={data.daily} />}
+          <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,.72fr)]">
+            <ModelTable models={data.by_model} />
+            <Card>
+              <CardContent className="py-6">
+                <p className="font-mono-ui text-[10px] uppercase tracking-[0.14em] text-text-tertiary">Investigation cue</p>
+                <p className="mt-2 text-sm text-text-secondary">Select a day in the ledger, then use the model comparison to explain which observed providers and models shaped the period.</p>
+              </CardContent>
+            </Card>
+          </section>
           <SkillTable skills={data.skills.top_skills} />
         </>
       )}

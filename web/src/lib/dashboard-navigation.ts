@@ -7,6 +7,7 @@ import {
   FileText,
   FolderOpen,
   History,
+  Columns3,
   KeyRound,
   MessageSquare,
   Package,
@@ -46,6 +47,11 @@ const BUILTIN_NAV_REST: NavItem[] = [
     labelKey: "sessions",
     label: "Sessions",
     icon: MessageSquare,
+  },
+  {
+    path: "/kanban",
+    label: "Kanban",
+    icon: Columns3,
   },
   { path: "/files", label: "Files", icon: FolderOpen },
   {
@@ -96,5 +102,5 @@ export function getBuiltInNavItems({
 
 /** Parent list pages should not remain active when a dedicated child is open. */
 export function requiresExactNavMatch(path: string): boolean {
-  return path === "/sessions" || path === "/cron";
+  return path === "/sessions" || path === "/cron" || path === "/kanban";
 }

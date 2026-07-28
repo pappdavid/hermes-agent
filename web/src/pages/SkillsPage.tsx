@@ -381,6 +381,10 @@ export default function SkillsPage() {
     <div className="flex flex-col gap-4">
       <PluginSlot name="skills:top" />
       <Toast toast={toast} />
+      <section className="border border-border bg-card/50 p-4 sm:p-5">
+        <p className="font-mono-ui text-[10px] uppercase tracking-[0.16em] text-text-tertiary">Capability catalogue</p>
+        <div className="mt-2 flex flex-col gap-2 md:flex-row md:items-end md:justify-between"><div><h2 className="text-lg font-semibold">Skills, toolsets, and verified learning paths</h2><p className="mt-1 max-w-3xl text-sm text-text-secondary">Filter the local capability inventory, inspect setup state, and use the existing configuration or learn flows to recover safely.</p></div><div className="font-mono-ui text-xs text-text-tertiary">{skills.filter((skill) => skill.enabled).length} enabled / {skills.length} discovered</div></div>
+      </section>
 
       <div className="flex flex-col sm:flex-row sm:items-start gap-4">
         <aside aria-label={t.skills.title} className="sm:w-56 sm:shrink-0">

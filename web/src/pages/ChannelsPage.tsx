@@ -304,7 +304,7 @@ export default function ChannelsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <main className="flex min-w-0 max-w-full flex-col gap-6" aria-label="Channel connections">
       <Toast toast={toast} />
 
       {/* Restart banner */}
@@ -526,7 +526,7 @@ export default function ChannelsPage() {
       )}
 
       {/* Platform list */}
-      <div className="grid gap-3">
+      <section aria-label="Available channels" className="grid gap-3">
         {platforms.map((platform) => {
           const badge = stateBadge(platform.state);
           const busy = togglingId === platform.id;
@@ -632,8 +632,8 @@ export default function ChannelsPage() {
             </Card>
           );
         })}
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
 

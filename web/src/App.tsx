@@ -32,7 +32,6 @@ import {
   Globe,
   Heart,
   KeyRound,
-  Menu,
   MessageSquare,
   Package,
   PanelLeftClose,
@@ -67,6 +66,10 @@ import { ProfileSwitcher } from "@/components/ProfileSwitcher";
 import { ProfileScopeBanner } from "@/components/ProfileScopeBanner";
 import { useSystemActions } from "@/contexts/useSystemActions";
 import type { SystemAction } from "@/contexts/system-actions-context";
+import {
+  HermesNativeContentFrame,
+  HermesNativeStatusBand,
+} from "@/components/hermes-native-shell/HermesNativeShell";
 import ConfigPage from "@/pages/ConfigPage";
 import DocsPage from "@/pages/DocsPage";
 import EnvPage from "@/pages/EnvPage";
@@ -74,6 +77,7 @@ import FilesPage from "@/pages/FilesPage";
 import SessionsPage from "@/pages/SessionsPage";
 import LogsPage from "@/pages/LogsPage";
 import AnalyticsPage from "@/pages/AnalyticsPage";
+import KanbanPage from "@/pages/KanbanPage";
 import ModelsPage from "@/pages/ModelsPage";
 import CronPage from "@/pages/CronPage";
 import CronResultsPage from "@/pages/CronResultsPage";
@@ -129,6 +133,7 @@ const BUILTIN_ROUTES_CORE: Record<string, ComponentType> = {
   "/sessions": SessionsPage,
   "/files": FilesPage,
   "/analytics": AnalyticsPage,
+  "/kanban": KanbanPage,
   "/models": ModelsPage,
   "/logs": LogsPage,
   "/cron": CronPage,
@@ -195,6 +200,10 @@ function buildNavItems(
   for (const manifest of manifests) {
     if (manifest.tab.override) continue;
     if (manifest.tab.hidden) continue;
+    // A Native route may deliberately replace the presentation layer of a
+    // bundled plugin while continuing to use that plugin's server API.
+    // Keep the built-in nav entry and suppress the duplicate plugin tab.
+    if (items.some((item) => item.path === manifest.tab.path)) continue;
 
     const pluginItem: NavItem = {
       path: manifest.tab.path,
@@ -407,6 +416,17 @@ export default function App() {
   );
 
   const layoutVariant = theme.layoutVariant ?? "standard";
+  const routeLabel = useMemo(() => {
+    const current = [...sidebarNav.coreItems, ...sidebarNav.pluginItems].find((item) =>
+      requiresExactNavMatch(item.path)
+        ? normalizedPath === item.path
+        : normalizedPath === item.path || normalizedPath.startsWith(`${item.path}/`),
+    );
+    if (!current) return t.app.brand;
+    return current.labelKey
+      ? ((t.app.nav as Record<string, string>)[current.labelKey] ?? current.label)
+      : current.label;
+  }, [normalizedPath, sidebarNav, t]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -435,7 +455,7 @@ export default function App() {
     <ProfileProvider>
     <div
       data-layout-variant={layoutVariant}
-      className="flex h-dvh max-h-dvh min-h-0 flex-col overflow-hidden bg-background-base text-text-primary antialiased"
+      className="hermes-native-shell flex h-dvh max-h-dvh min-h-0 flex-col overflow-hidden bg-background-base text-text-primary antialiased"
     >
       <SelectionSwitcher />
 
@@ -446,35 +466,6 @@ export default function App() {
         <PluginSlot name="backdrop" />
       </div>
 
-      <header
-        className={cn(
-          "lg:hidden fixed top-0 left-0 right-0 z-40 min-h-14",
-          "flex items-center gap-2 px-4 py-2",
-          "border-b border-current/20",
-          "bg-background-base",
-        )}
-        style={{
-          background: "var(--component-header-background)",
-          borderImage: "var(--component-header-border-image)",
-          clipPath: "var(--component-header-clip-path)",
-        }}
-      >
-        <Button
-          ghost
-          size="icon"
-          onClick={() => setMobileOpen(true)}
-          aria-label={t.app.openNavigation}
-          aria-expanded={mobileOpen}
-          aria-controls="app-sidebar"
-          className="text-text-secondary hover:text-midground"
-        >
-          <Menu />
-        </Button>
-
-        <Typography className="font-bold text-[0.95rem] leading-[0.95] tracking-[0.05em] text-midground">
-          {t.app.brand}
-        </Typography>
-      </header>
 
       {mobileOpen && (
         <Button
@@ -491,20 +482,20 @@ export default function App() {
       <PluginSlot name="header-banner" />
       <ProfileScopeBanner />
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-14 lg:pt-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-1">
           <aside
             id="app-sidebar"
             aria-label={t.app.navigation}
             className={cn(
-              "fixed top-0 left-0 z-50 flex h-dvh max-h-dvh w-64 min-h-0 flex-col font-sans",
+              "fixed top-0 left-0 z-50 flex h-dvh max-h-dvh w-[15rem] min-h-0 flex-col font-sans",
               "border-r border-current/20",
               "bg-background-base",
               "transition-[transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
               mobileOpen ? "translate-x-0" : "-translate-x-full",
               "lg:sticky lg:top-0 lg:translate-x-0 lg:shrink-0 lg:overflow-hidden",
               "lg:transition-[width] lg:duration-300 lg:ease-[cubic-bezier(0.23,1,0.32,1)]",
-              collapsed && "lg:w-14",
+              collapsed && "lg:w-[4.5rem]",
             )}
             style={{
               background: "var(--component-sidebar-background)",
@@ -669,25 +660,21 @@ export default function App() {
 
           <PageHeaderProvider pluginTabs={pluginTabMeta}>
             <div
-              className={cn(
-                "relative z-2 flex min-w-0 min-h-0 flex-1 flex-col",
-                "px-3 sm:px-6",
-                isChatRoute
-                  ? "pb-0 pt-1 sm:pt-2 lg:pt-4"
-                  : "pt-2 sm:pt-4 lg:pt-6",
-                isDocsRoute && "min-h-0 flex-1",
-              )}
+              className="relative z-2 flex min-w-0 min-h-0 flex-1 flex-col"
             >
-              <PluginSlot name="pre-main" />
-              <div
-                className={cn(
-                  "w-full min-w-0",
-                  !isChatRoute &&
-                    "pb-[calc(2rem+env(safe-area-inset-bottom,0px))] lg:pb-8",
-                  (isDocsRoute || isChatRoute) &&
-                    "min-h-0 flex flex-1 flex-col",
-                )}
+              <HermesNativeStatusBand
+                appLabel={t.app.brand}
+                mobileOpen={mobileOpen}
+                onOpenNavigation={() => setMobileOpen(true)}
+                routeLabel={routeLabel}
+                status={sidebarStatus}
+              />
+              <HermesNativeContentFrame
+                chat={isChatRoute}
+                docs={isDocsRoute}
+                route={normalizedPath}
               >
+                <PluginSlot name="pre-main" />
                 <ProfileKeyedRoutes>
                   <Routes>
                     {routes.map(({ key, path, element }) => (
@@ -729,8 +716,8 @@ export default function App() {
                       <ChatPage isActive={isChatRoute} />
                     </div>
                   ))}
-              </div>
-              <PluginSlot name="post-main" />
+                <PluginSlot name="post-main" />
+              </HermesNativeContentFrame>
             </div>
           </PageHeaderProvider>
         </div>

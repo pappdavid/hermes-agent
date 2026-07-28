@@ -283,7 +283,7 @@ export default function WebhooksPage() {
   const pendingName = webhookDelete.pendingId ?? "";
 
   return (
-    <div className="flex flex-col gap-6">
+    <main className="flex min-w-0 max-w-full flex-col gap-6" aria-label="Webhook subscriptions">
       <Toast toast={toast} />
 
       <DeleteConfirmDialog
@@ -520,9 +520,10 @@ export default function WebhooksPage() {
         </Card>
       )}
 
-      <div className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3" aria-labelledby="webhook-subscriptions-heading">
         <H2
           variant="sm"
+          id="webhook-subscriptions-heading"
           className="flex items-center gap-2 text-muted-foreground"
         >
           <Webhook className="h-4 w-4" />
@@ -607,7 +608,7 @@ export default function WebhooksPage() {
             </CardContent>
           </Card>
         ))}
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

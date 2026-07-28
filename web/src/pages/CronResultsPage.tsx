@@ -307,6 +307,7 @@ export default function CronResultsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PluginSlot name="cron-results:top" />
+      <section className="border border-border bg-card/50 p-4"><p className="font-mono-ui text-[10px] uppercase tracking-[.15em] text-text-tertiary">Run-evidence inspector</p><p className="mt-1 text-sm text-text-secondary">Review recorded transcript, delivery outcome, and history before changing the source schedule.</p></section>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>

@@ -648,6 +648,31 @@ export default function SystemPage() {
   return (
     <div className="flex flex-col gap-8">
       <Toast toast={toast} />
+      <section aria-label="System operational posture" className="border border-border bg-muted/15 px-4 py-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-mondwest text-display text-sm tracking-wide">Operational posture</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Live host state and consequential actions. Updates restart the gateway; destructive actions require confirmation.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2" role="status" aria-live="polite">
+            <Badge tone={gatewayRunning ? "success" : "secondary"}>
+              gateway {gatewayRunning ? "running" : "stopped"}
+            </Badge>
+            <Badge tone={stats ? "secondary" : "warning"}>
+              host metrics {stats ? "connected" : "unavailable"}
+            </Badge>
+            {activeAction && <Badge tone="warning">{activeAction} running</Badge>}
+            {updateInfo?.update_available && (
+              <Badge tone="warning">
+                {updateInfo.behind && updateInfo.behind > 0 ? `${updateInfo.behind} commits behind` : "update available"}
+              </Badge>
+            )}
+          </div>
+        </div>
+      </section>
+
       <input
         ref={importUploadInputRef}
         type="file"

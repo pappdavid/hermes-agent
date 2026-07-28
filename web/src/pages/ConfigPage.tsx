@@ -113,6 +113,7 @@ export default function ConfigPage() {
     null,
   );
   const [saving, setSaving] = useState(false);
+  const [saveOutcome, setSaveOutcome] = useState<"idle" | "saved" | "error">("idle");
   const [searchQuery, setSearchQuery] = useState("");
   const [yamlMode, setYamlMode] = useState(false);
   const [yamlText, setYamlText] = useState("");
@@ -280,10 +281,13 @@ export default function ConfigPage() {
   const handleSave = async () => {
     if (!config) return;
     setSaving(true);
+    setSaveOutcome("idle");
     try {
       await api.saveConfig(config);
+      setSaveOutcome("saved");
       showToast(t.config.configSaved, "success");
     } catch (e) {
+      setSaveOutcome("error");
       showToast(`${t.config.failedToSave}: ${e}`, "error");
     } finally {
       setSaving(false);
@@ -292,14 +296,17 @@ export default function ConfigPage() {
 
   const handleYamlSave = async () => {
     setYamlSaving(true);
+    setSaveOutcome("idle");
     try {
       await api.saveConfigRaw(yamlText);
+      setSaveOutcome("saved");
       showToast(t.config.yamlConfigSaved, "success");
       api
         .getConfig()
         .then(setConfig)
         .catch(() => {});
     } catch (e) {
+      setSaveOutcome("error");
       showToast(`${t.config.failedToSaveYaml}: ${e}`, "error");
     } finally {
       setYamlSaving(false);
@@ -523,6 +530,22 @@ export default function ConfigPage() {
           )}
         </div>
       </div>
+      <div
+        role="status"
+        aria-live="polite"
+        className={`flex items-center gap-2 border px-3 py-2 text-xs ${
+          saving || yamlSaving
+            ? "border-primary/40 bg-primary/5 text-text-secondary"
+            : saveOutcome === "saved"
+              ? "border-success/40 bg-success/5 text-text-secondary"
+              : saveOutcome === "error"
+                ? "border-destructive/40 bg-destructive/5 text-destructive"
+                : "border-border bg-muted/20 text-text-tertiary"
+        }`}
+      >
+        {saving || yamlSaving ? <Spinner className="h-3.5 w-3.5" /> : saveOutcome === "saved" ? "Saved to the active profile." : saveOutcome === "error" ? "Save failed. Your unsaved edits are still in this workbench." : "Edits stay local until you save. Reset applies only to the visible section."}
+      </div>
+
 
       {yamlMode ? (
         <Card>

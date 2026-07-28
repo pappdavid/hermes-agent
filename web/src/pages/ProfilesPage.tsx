@@ -788,7 +788,7 @@ export default function ProfilesPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <main className="flex min-w-0 max-w-full flex-col gap-6" aria-label="Agent profiles">
       <Toast toast={toast} />
 
       <DeleteConfirmDialog
@@ -1007,7 +1007,7 @@ export default function ProfilesPage() {
       )}
 
       {/* List */}
-      <div className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3" aria-label="Available profiles">
         <H2
           variant="sm"
           className="flex items-center gap-2 text-muted-foreground"
@@ -1225,7 +1225,7 @@ export default function ProfilesPage() {
             );
           })}
         </div>
-      </div>
+      </section>
 
       {/* Editor dialog — model / description / SOUL for the selected profile */}
       {editorName && (
@@ -1392,7 +1392,7 @@ export default function ProfilesPage() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
 

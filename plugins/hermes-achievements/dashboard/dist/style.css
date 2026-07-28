@@ -144,3 +144,17 @@
 .ha-share-btn-primary { border-color: #ffffff; color: #ffffff; background: #000000; }
 .ha-share-btn-primary:hover:not(:disabled) { background: #1a1a1a; border-color: #67e8f9; color: #67e8f9; }
 .ha-share-hint { margin: 0; color: var(--color-muted-foreground); font-size: .76rem; line-height: 1.45; }
+
+/* Native progress observatory: filter-led reading order with tiers and disclosure kept first-class. */
+.ha-page { max-width: 1680px; width: 100%; margin: 0 auto; gap: 1.25rem; }
+.ha-hero { border-radius: 0; border-left: 3px solid var(--color-primary, #a78bfa); background: linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 12%, var(--color-card)), var(--color-card)); }
+.ha-toolbar { position: sticky; top: 0; z-index: 4; padding: .7rem; border: 1px solid var(--color-border); background: color-mix(in srgb, var(--color-card) 94%, var(--color-background)); }
+.ha-pills { align-items: center; }
+.ha-pills button { border-radius: 0; min-height: 2rem; }
+.ha-pills button:focus-visible, .ha-criteria summary:focus-visible, .ha-share-close:focus-visible, .ha-share-btn:focus-visible { outline: 2px solid var(--color-ring, #d6ccff); outline-offset: 2px; }
+.ha-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: stretch; }
+.ha-card { border-radius: 0; }
+.ha-card:focus-within { outline: 2px solid var(--color-ring, #d6ccff); outline-offset: 2px; }
+.ha-secret-empty { border-left: 3px solid var(--color-primary, #a78bfa); }
+@media (max-width: 800px) { .ha-toolbar { position: static; align-items: stretch; } .ha-pills { overflow-x: auto; flex-wrap: nowrap; padding-bottom: .15rem; } .ha-pills button { flex: 0 0 auto; } .ha-hero h1 { font-size: clamp(1.8rem, 10vw, 2.6rem); } }
+@media (prefers-reduced-motion: reduce) { .ha-card, .ha-share-btn, .ha-pills button, .ha-scan-progress-fill { transition: none !important; animation: none !important; } }

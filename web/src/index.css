@@ -245,3 +245,263 @@ code { font-size: 0.875rem; }
     2px 2px;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Hermes Native shared mission-control shell. */
+/* These tokens are intentionally scoped to the application shell so   */
+/* user theme palettes still flow through every native dashboard route. */
+/* ------------------------------------------------------------------ */
+.hermes-native-shell {
+  --hermes-native-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --hermes-native-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  --hermes-native-rail: 15rem;
+  --hermes-native-line: color-mix(in srgb, var(--midground-base) 14%, transparent);
+  --hermes-native-panel: color-mix(in srgb, var(--background-base) 88%, #12071e 12%);
+  --hermes-native-panel-strong: color-mix(in srgb, var(--background-base) 74%, #1d0b30 26%);
+  --hermes-native-accent: #b56cff;
+  font-family: var(--hermes-native-sans);
+  background:
+    radial-gradient(80rem 35rem at 72% -14%, color-mix(in srgb, var(--hermes-native-accent) 13%, transparent), transparent 62%),
+    var(--background-base);
+}
+
+.hermes-native-shell :is(button, input, select, textarea) {
+  font-family: inherit;
+}
+
+.hermes-native-shell :is(code, kbd, pre, samp, .font-mono, .font-mono-ui) {
+  font-family: var(--hermes-native-mono);
+}
+
+.hermes-native-shell::before {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.42;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--midground-base) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--midground-base) 4%, transparent) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: linear-gradient(to bottom, black, transparent 72%);
+}
+
+.hermes-native-shell #app-sidebar {
+  width: var(--hermes-native-rail);
+  background: linear-gradient(180deg, var(--hermes-native-panel-strong), var(--hermes-native-panel));
+  border-color: var(--hermes-native-line);
+  box-shadow: 1.25rem 0 3.5rem rgb(0 0 0 / 12%);
+}
+
+.hermes-native-shell #app-sidebar > div:first-child {
+  min-height: 4.5rem;
+  height: 4.5rem;
+  border-color: var(--hermes-native-line);
+  background: color-mix(in srgb, var(--background-base) 76%, transparent);
+}
+
+.hermes-native-shell #app-sidebar nav {
+  padding: 0.75rem 0.625rem;
+  border-color: var(--hermes-native-line);
+}
+
+.hermes-native-shell #app-sidebar nav a,
+.hermes-native-shell #app-sidebar button {
+  border-radius: 0.625rem;
+}
+
+.hermes-native-shell #app-sidebar nav a {
+  margin: 0.1rem 0;
+  padding: 0.65rem 0.75rem;
+  font-family: var(--hermes-native-sans);
+  font-size: 0.74rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+
+.hermes-native-shell #app-sidebar nav a[aria-current="page"] {
+  color: #fff;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--hermes-native-accent) 24%, transparent), color-mix(in srgb, var(--hermes-native-accent) 7%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hermes-native-accent) 30%, transparent);
+}
+
+.hermes-native-status-band {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 clamp(1rem, 2vw, 2rem) 0.75rem;
+  border-bottom: 1px solid var(--hermes-native-line);
+  background: color-mix(in srgb, var(--background-base) 82%, transparent);
+  backdrop-filter: blur(18px);
+}
+
+.hermes-native-status-primary {
+  display: flex;
+  min-height: 4.75rem;
+  align-items: center;
+  gap: 0.875rem;
+}
+
+.hermes-native-kicker,
+.hermes-native-runtime {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-family: var(--hermes-native-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.hermes-native-route-title {
+  overflow: hidden;
+  margin: 0.2rem 0 0;
+  color: var(--midground);
+  font-family: var(--hermes-native-sans);
+  font-size: clamp(1.25rem, 1.65vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hermes-native-runtime {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-left: auto;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--hermes-native-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--background-base) 55%, transparent);
+}
+
+.hermes-native-command-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, auto));
+  justify-content: start;
+  overflow-x: auto;
+  border: 1px solid var(--hermes-native-line);
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--hermes-native-panel-strong) 88%, transparent);
+  scrollbar-width: thin;
+}
+
+.hermes-native-runtime-datum {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem;
+  border-right: 1px solid var(--hermes-native-line);
+  color: var(--color-text-secondary);
+  font-family: var(--hermes-native-mono);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.hermes-native-runtime-datum:last-child {
+  border-right: 0;
+}
+
+.hermes-native-runtime-label {
+  color: var(--color-text-tertiary);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hermes-native-runtime-value {
+  color: var(--midground);
+  font-weight: 600;
+}
+
+.hermes-native-menu {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--hermes-native-line);
+  border-radius: 0.55rem;
+  color: var(--midground);
+  background: transparent;
+}
+
+.hermes-native-page-actions {
+  border-color: var(--hermes-native-line);
+  background: color-mix(in srgb, var(--hermes-native-panel) 88%, transparent);
+}
+
+.hermes-native-content-frame {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(1rem, 2.1vw, 2rem);
+}
+
+.hermes-native-content-frame--chat,
+.hermes-native-content-frame--docs {
+  overflow: hidden;
+}
+
+.hermes-native-content-grid {
+  width: min(100%, 112rem);
+  min-height: 100%;
+  margin: 0 auto;
+}
+
+@media (max-width: 1023px) {
+  .hermes-native-status-band {
+    padding-inline: 1rem;
+  }
+
+  .hermes-native-status-primary {
+    min-height: 3.75rem;
+  }
+
+  .hermes-native-menu {
+    display: inline-flex;
+  }
+
+  .hermes-native-content-frame {
+    padding: 0.75rem;
+  }
+
+  .hermes-native-runtime {
+    display: none;
+  }
+
+  .hermes-native-command-strip {
+    grid-template-columns: repeat(5, max-content);
+  }
+}
+
+@media (max-width: 768px) {
+  .hermes-native-shell::before {
+    background-size: 28px 28px;
+  }
+
+  .hermes-native-command-strip {
+    display: none;
+  }
+
+  .hermes-native-status-band {
+    padding-bottom: 0;
+  }
+}
+.hermes-native-content-frame--chat,
+.hermes-native-content-frame--docs,
+.hermes-native-content-frame--chat .hermes-native-content-grid,
+.hermes-native-content-frame--docs .hermes-native-content-grid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}

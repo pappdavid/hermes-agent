@@ -1696,7 +1696,7 @@ export default function SessionsPage() {
           </div>
         ) : (
           <>
-            <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex min-w-0 flex-col gap-1.5 border border-border/70 bg-background-base/20 p-1.5">
               {filtered.map((s, index) => (
                 <SessionRow
                   key={s.id}

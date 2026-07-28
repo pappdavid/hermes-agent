@@ -519,6 +519,10 @@ export default function PluginsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PluginSlot name="plugins:top" />
+      <section className="border border-border bg-card/50 p-4 sm:p-5">
+        <p className="font-mono-ui text-[10px] uppercase tracking-[0.16em] text-text-tertiary">Extension workbench</p>
+        <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between"><div><h2 className="text-lg font-semibold">Install deliberately, configure visibly, recover early</h2><p className="mt-1 max-w-3xl text-sm text-text-secondary">Provider selection, missing environment requirements, and installation feedback below remain sourced from the live plugins hub.</p></div><div className="font-mono-ui text-xs text-text-tertiary">{hub?.plugins.length ?? 0} discovered extensions</div></div>
+      </section>
 
       <div className={cn("flex w-full flex-col gap-8")}>
 

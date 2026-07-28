@@ -33,6 +33,7 @@ export function PageHeaderProvider({
     [pathname, t, pluginTabs],
   );
   const displayTitle = titleOverride ?? defaultTitle;
+  const hasPageActions = Boolean(afterTitle || end);
 
   const isChatRoute = pathname === "/chat" || pathname === "/chat/";
   /** Env jump-nav is wide — stack below title on small screens so KEYS stays readable. */
@@ -51,19 +52,18 @@ export function PageHeaderProvider({
   return (
     <PageHeaderContext.Provider value={value}>
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header
+        {hasPageActions && <header
           className={cn(
-            "z-1 w-full shrink-0",
+            "hermes-native-page-actions z-1 w-full shrink-0",
             "box-border border-b border-current/20",
             "bg-background-base",
-            // Mobile stacks title + toolbar — fixed h-14 clips content; desktop stays one row.
-            "min-h-0 overflow-x-hidden overflow-y-visible py-3 sm:h-14 sm:min-h-[3.5rem] sm:overflow-hidden sm:py-0",
+            "min-h-0 overflow-x-hidden overflow-y-visible py-2 sm:overflow-hidden",
           )}
-          role="banner"
+          aria-label={`${displayTitle} actions`}
         >
           <div
             className={cn(
-              "flex w-full min-w-0 flex-1 gap-3 px-3 sm:h-full sm:gap-3 sm:px-6",
+              "flex w-full min-w-0 flex-1 gap-3 px-3 sm:gap-3 sm:px-6",
               isChatRoute
                 ? "flex-row items-center"
                 : "flex-col justify-center sm:flex-row sm:items-center",
@@ -79,18 +79,7 @@ export function PageHeaderProvider({
                     : "flex-row items-center",
               )}
             >
-              <h1
-                className={cn(
-                  "font-expanded min-w-0 text-sm font-bold tracking-[0.08em] text-midground",
-                  afterTitle && isEnvRoute
-                    ? "max-w-full sm:min-w-0 sm:shrink sm:truncate"
-                    : afterTitle
-                      ? "shrink truncate"
-                      : "truncate",
-                )}
-              >
-                {displayTitle}
-              </h1>
+              <h2 className="sr-only">{displayTitle} controls</h2>
               {afterTitle ? (
                 <div
                   className={cn(
@@ -118,17 +107,10 @@ export function PageHeaderProvider({
               </div>
             ) : null}
           </div>
-        </header>
+        </header>}
 
         <main
-          className={cn(
-            "min-h-0 w-full min-w-0 flex-1 flex flex-col",
-            // Bottom inset for scrolled pages lives on the route outlet wrapper in
-            // `App.tsx` (`w-full min-w-0`) so it pads scrollable content, not flex chrome.
-            isChatRoute
-              ? "overflow-hidden"
-              : "overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]",
-          )}
+          className="min-h-0 w-full min-w-0 flex-1 flex flex-col overflow-hidden"
         >
           {children}
         </main>
