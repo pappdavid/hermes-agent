@@ -490,6 +490,69 @@ class TestGatewayServiceDetection:
 
 
 class TestGatewaySystemServiceRouting:
+    def test_non_root_system_restart_uses_graceful_handoff_without_systemctl(
+        self, monkeypatch
+    ):
+        """A dashboard owned by the gateway user can restart a system unit.
+
+        The system manager already has ``Restart=always`` and the gateway's
+        SIGUSR1 handler exits through the planned-restart path.  Requiring root
+        before that same-user signal made the dashboard restart button regress
+        when an installation moved from a user unit to a system unit.
+        """
+        calls = []
+
+        monkeypatch.setattr(
+            gateway_cli, "_select_systemd_scope", lambda system=False: True
+        )
+        monkeypatch.setattr(gateway_cli.os, "geteuid", lambda: 1000)
+        monkeypatch.setattr(
+            gateway_cli,
+            "_require_service_installed",
+            lambda action, system=False: calls.append(("installed", action, system)),
+        )
+        monkeypatch.setattr(
+            gateway_cli,
+            "_sync_hermes_home_from_systemd_unit",
+            lambda system=False: calls.append(("sync", system)),
+        )
+        monkeypatch.setattr(
+            gateway_cli,
+            "refresh_systemd_unit_if_needed",
+            lambda system=False: pytest.fail("non-root must not rewrite a system unit"),
+        )
+        monkeypatch.setattr(gateway_cli, "_get_restart_drain_timeout", lambda: 12.0)
+        monkeypatch.setattr("gateway.status.get_running_pid", lambda: 654)
+        monkeypatch.setattr(
+            gateway_cli,
+            "_graceful_restart_via_sigusr1",
+            lambda pid, timeout: calls.append(("graceful", pid, timeout)) or True,
+        )
+        monkeypatch.setattr(
+            gateway_cli,
+            "_wait_for_systemd_service_restart",
+            lambda system=False, previous_pid=None: calls.append(
+                ("wait", system, previous_pid)
+            )
+            or True,
+        )
+        monkeypatch.setattr(
+            gateway_cli,
+            "_run_systemctl",
+            lambda *_args, **_kwargs: pytest.fail(
+                "successful non-root handoff must not invoke systemctl management"
+            ),
+        )
+
+        gateway_cli.systemd_restart()
+
+        assert calls == [
+            ("installed", "restart", True),
+            ("sync", True),
+            ("graceful", 654, 17.0),
+            ("wait", True, 654),
+        ]
+
     def test_systemd_restart_gracefully_restarts_running_service_and_waits(self, monkeypatch, capsys):
         calls = []
 
@@ -725,6 +788,10 @@ class TestSystemUnitRefreshSyncsHermesHome:
         pins the single-chokepoint design so a future edit can't reintroduce a
         redundant (or, worse, out-of-order) callsite sync.
         """
+        # This contract is the privileged system-unit maintenance path.  A
+        # non-root restart now deliberately takes the read-only graceful
+        # handoff path and therefore cannot refresh the unit definition.
+        monkeypatch.setattr(gateway_cli.os, "geteuid", lambda: 0)
         for entry in ("systemd_start", "systemd_restart"):
             calls = []
             monkeypatch.setattr(gateway_cli, "_select_systemd_scope", lambda system=False: True)
@@ -1755,4 +1822,3 @@ class TestRetryLaunchctlBootstrapUntilRegistered:
         )
         assert ok is True
         assert attempts["bootstrap"] >= 2  # the timeout was retried, not raised
-

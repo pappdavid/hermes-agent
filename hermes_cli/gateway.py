@@ -3357,17 +3357,23 @@ def systemd_stop(system: bool = False):
 
 def systemd_restart(system: bool = False):
     system = _select_systemd_scope(system)
-    if system:
-        _require_root_for_system_service("restart")
-    else:
+    unprivileged_system_restart = system and os.geteuid() != 0
+    if not system:
         _preflight_user_systemd()
     _require_service_installed("restart", system=system)
-    # HERMES_HOME sync happens inside refresh_systemd_unit_if_needed's
-    # systemd_unit_is_current gate (the single chokepoint). The unit exists
-    # here (_require_service_installed), so the gate runs and its os.environ
-    # mutation persists for the get_running_pid / drain-timeout reads below —
-    # no separate pre-sync needed.
-    refresh_systemd_unit_if_needed(system=system)
+    if unprivileged_system_restart:
+        # A dashboard running as the system unit's configured user cannot
+        # rewrite or manage that unit, but it can ask its own gateway process
+        # to drain via SIGUSR1.  Adopt the unit's HERMES_HOME without entering
+        # the privileged refresh path; systemd's Restart=always policy handles
+        # the relaunch after the planned exit.
+        _sync_hermes_home_from_systemd_unit(system=system)
+    else:
+        # HERMES_HOME sync happens inside refresh_systemd_unit_if_needed's
+        # systemd_unit_is_current gate (the single chokepoint). The unit exists
+        # here (_require_service_installed), so the gate runs and its os.environ
+        # mutation persists for the get_running_pid / drain-timeout reads below.
+        refresh_systemd_unit_if_needed(system=system)
     from gateway.status import get_running_pid
 
     pid = get_running_pid() or _systemd_main_pid(system=system)
@@ -3378,6 +3384,13 @@ def systemd_restart(system: bool = False):
 
         print(f"⏳ {scope_label} service restarting gracefully (PID {pid})...")
         if _graceful_restart_via_sigusr1(pid, drain_timeout + 5):
+            if unprivileged_system_restart:
+                if _wait_for_systemd_service_restart(
+                    system=system, previous_pid=pid
+                ):
+                    return
+                _require_root_for_system_service("restart")
+
             # The gateway exits with code 75 for a planned service restart.
             # RestartSec can otherwise delay the relaunch even though the
             # operator asked for an immediate restart, so kick the unit once
@@ -3398,6 +3411,9 @@ def systemd_restart(system: bool = False):
                 return
             if _systemd_service_is_start_limited(system=system):
                 return
+
+        if unprivileged_system_restart:
+            _require_root_for_system_service("restart")
 
         print(
             f"⚠ Graceful restart did not complete within {int(drain_timeout + 5)}s; "
@@ -3427,6 +3443,9 @@ def systemd_restart(system: bool = False):
             return
         _wait_for_systemd_service_restart(system=system, previous_pid=pid)
         return
+
+    if unprivileged_system_restart:
+        _require_root_for_system_service("restart")
 
     if _recover_pending_systemd_restart(system=system, previous_pid=pid):
         return
