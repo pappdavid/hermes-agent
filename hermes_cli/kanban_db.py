@@ -7277,6 +7277,28 @@ def specify_triage_task(
     return True
 
 
+def _worktree_anchor(path: Optional[str]) -> Optional[str]:
+    """Repo root to anchor a decomposed child's worktree on, or None.
+
+    ``resolve_workspace`` materializes ``<repo>/.worktrees/<task-id>`` when a
+    worktree task's ``workspace_path`` names a repo root, so a child that
+    inherits the ROOT gets its own checkout. Returns None when no repo can be
+    identified, which restores the previous behaviour (fall back to the board's
+    ``default_workdir``).
+    """
+    if not path:
+        return None
+    p = Path(path).expanduser()
+    # Order matters: git reports a LINKED WORKTREE as its own toplevel, so a
+    # claimed parent (<repo>/.worktrees/<id>) must be recognised by shape
+    # before _git_toplevel is consulted, or the child inherits the sibling
+    # checkout this function exists to avoid.
+    if p.parent.name == ".worktrees":
+        p = p.parent.parent
+    root = _git_toplevel(p) if p.exists() else None
+    return str(root) if root is not None else None
+
+
 def decompose_triage_task(
     conn: sqlite3.Connection,
     task_id: str,
@@ -7404,14 +7426,20 @@ def decompose_triage_task(
             if child.get("workspace_path"):
                 child_ws_path = child.get("workspace_path")
             elif child_ws_kind == "worktree":
-                # Never share one worktree checkout between siblings: the
+                # Never share one worktree CHECKOUT between siblings: the
                 # root's literal path would put every child in the same
                 # directory on the first-dispatched sibling's branch, with
                 # no lock — siblings can be promoted and dispatched
-                # concurrently. Leave the path unset so dispatch
-                # materializes a fresh <repo>/.worktrees/<child-id> per
-                # child from the board anchor.
-                child_ws_path = None
+                # concurrently.
+                #
+                # A repo ROOT is not a checkout, though: resolve_workspace
+                # treats it as an anchor and materializes a fresh
+                # <repo>/.worktrees/<child-id> per child. Inheriting the
+                # anchor keeps that per-child guarantee while pinning each
+                # child to its PARENT's repo, so a board serving more than
+                # one repo no longer routes every child to the board-wide
+                # default_workdir.
+                child_ws_path = _worktree_anchor(root_ws_path)
             elif child_ws_kind == root_ws_kind:
                 child_ws_path = root_ws_path
             else:
