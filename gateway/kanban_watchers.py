@@ -1619,6 +1619,22 @@ class GatewayKanbanWatchersMixin:
                 slug = b.get("slug") or _kb.DEFAULT_BOARD
                 if attempted >= auto_decompose_per_tick:
                     break
+                # Per-board opt-in. `kanban.auto_decompose` is a single global
+                # switch and this loop visits EVERY board in the home, so
+                # enabling it for one board meant enabling it for the whole
+                # estate's triage backlog. A board opts in with
+                # `"auto_decompose_enabled": true` in its board.json;
+                # read_board_metadata preserves unknown keys, so no schema
+                # change is needed.
+                #
+                # Fail closed on every other value: absent, false, malformed, or
+                # a metadata file that would not parse (read_board_metadata
+                # swallows that and returns defaults). Every board that exists
+                # today is therefore non-auto-decomposing until someone says
+                # otherwise, which is the only safe default for a switch that
+                # spends money and spawns workers.
+                if b.get("auto_decompose_enabled") is not True:
+                    continue
                 # Pin this board for the duration of the call — same
                 # pattern as the dashboard specify endpoint. The
                 # decomposer module connects with no board kwarg and
