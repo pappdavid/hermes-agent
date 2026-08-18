@@ -7444,16 +7444,39 @@ def decompose_triage_task(
                 child_ws_path = root_ws_path
             else:
                 child_ws_path = None
+            # A child that waits on a SIBLING lands in `scheduled`, not `todo`.
+            #
+            # `recompute_ready` promotes a `todo` child the moment its parents
+            # are done, and the gateway runs it in the same tick that dispatch
+            # claims — so a dependent could be claimed before the post-completion
+            # handoff hook had prepared its branch at the parent's verified
+            # commit. Its worktree then came off HEAD and the parent's work was
+            # invisible to it. Measured 2026-08-18.
+            #
+            # `scheduled` is the existing lifecycle primitive for exactly this:
+            # "not waiting on a human, waiting on something else", and
+            # `recompute_ready` does not promote it. The handoff hook keeps sole
+            # responsibility for validating the parent SHA, preparing the branch
+            # and releasing the child via the normal unblock path — this only
+            # stops the child being claimable before that happens. Parent-free
+            # children are untouched and still land in `todo`, so
+            # `auto_promote_children` behaves exactly as before for them.
+            #
+            # A fan-in child has parents too, so it parks here and stays parked:
+            # the hook refuses to guess a merge base, which is the intended end
+            # state, not a regression.
+            child_status = "scheduled" if (child.get("parents") or []) else "todo"
             conn.execute(
                 "INSERT INTO tasks "
                 "(id, title, body, assignee, status, workspace_kind, "
                 " workspace_path, tenant, created_at, created_by) "
-                "VALUES (?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     new_id,
                     title,
                     body if isinstance(body, str) else None,
                     assignee,
+                    child_status,
                     child_ws_kind,
                     child_ws_path,
                     tenant,
