@@ -145,6 +145,94 @@ def _get_active_profile_name() -> str:
         return "default"
 
 
+def _boot_id() -> str:
+    """Short, label-safe id of the current boot. PIDs are only unique within one."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip().replace("-", "")[:12]
+    except Exception:
+        return "unknown"
+
+
+def _owner_is_gone(labels: dict) -> bool:
+    """True when the process that created this container is definitely gone.
+
+    Conservative: an unreadable, missing or same-PID-different-boot label reads
+    as "cannot prove it is gone", and the caller leaves the container alone.
+    """
+    pid = labels.get("hermes-owner-pid") or ""
+    boot = labels.get("hermes-owner-boot") or ""
+    if not pid.isdigit() or not boot:
+        return False
+    if boot != _boot_id():
+        return True  # created before this boot; its process cannot still exist
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False  # alive, owned by someone else
+    except Exception:
+        return False
+    return False
+
+
+def _reap_abandoned_running(docker: str, profile_filter: str | None) -> int:
+    """Remove RUNNING containers whose owning process is gone.
+
+    This is the SIGKILL / OOM case. The container is healthy and running; only
+    the process that promised to tear it down has died. Gated on
+    ``hermes-persist=0`` so a container that IS meant to outlive its process is
+    never touched, and on :func:`_owner_is_gone`, which refuses to guess.
+    """
+    filters = ["--filter", "label=hermes-agent=1", "--filter", "status=running",
+               "--filter", "label=hermes-persist=0"]
+    if profile_filter:
+        filters.extend(["--filter",
+                        f"label=hermes-profile={_sanitize_label_value(profile_filter)}"])
+    try:
+        listing = subprocess.run(
+            [docker, "ps", *filters, "--format", "{{.ID}}"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=15, check=False, stdin=subprocess.DEVNULL,
+        )
+    except (subprocess.TimeoutExpired, OSError) as e:
+        logger.debug("abandoned-container reaper docker ps failed: %s", e)
+        return 0
+    if listing.returncode != 0:
+        return 0
+
+    removed = 0
+    for cid in [ln.strip() for ln in listing.stdout.splitlines() if ln.strip()]:
+        try:
+            insp = subprocess.run(
+                [docker, "inspect", "-f", "{{json .Config.Labels}}", cid],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=15, check=False, stdin=subprocess.DEVNULL,
+            )
+            labels = json.loads(insp.stdout.strip() or "{}") if insp.returncode == 0 else {}
+        except Exception as e:
+            logger.debug("abandoned-container inspect failed for %s: %s", cid[:12], e)
+            continue
+        if not isinstance(labels, dict) or not _owner_is_gone(labels):
+            continue
+        try:
+            r = subprocess.run(
+                [docker, "rm", "-f", cid],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=30, stdin=subprocess.DEVNULL,
+            )
+        except (subprocess.TimeoutExpired, OSError) as e:
+            logger.debug("abandoned-container rm failed for %s: %s", cid[:12], e)
+            continue
+        if r.returncode == 0:
+            removed += 1
+            logger.info(
+                "Reaped abandoned container %s (owner pid %s is gone, "
+                "hermes-persist=0)", cid[:12], labels.get("hermes-owner-pid"),
+            )
+    return removed
+
+
 def reap_orphan_containers(
     *,
     max_age_seconds: int = 600,
@@ -156,9 +244,18 @@ def reap_orphan_containers(
     Targets containers that match all of:
 
     * ``label=hermes-agent=1`` (created by this codebase)
-    * ``status=exited`` (running containers are NEVER reaped — they may
-      belong to a sibling Hermes process whose reuse path will pick them
-      up; killing them would crash the sibling mid-command)
+    * ``status=exited`` (a running container is normally left alone — it may
+      belong to a sibling Hermes process whose reuse path will pick it up;
+      killing it would crash the sibling mid-command)
+
+    Plus one case the exited-only rule structurally could not see, which is the
+    very case this function was written for: a container whose owning process
+    was SIGKILLed keeps RUNNING, so it never becomes a candidate and leaks
+    forever. Those are reaped immediately — no age grace — when ALL of:
+
+    * ``label=hermes-persist=0`` (it was never meant to outlive its process)
+    * ``label=hermes-owner-pid`` names a process that is provably gone
+      (:func:`_owner_is_gone`; an unreadable or ambiguous label means "leave it")
     * (optional) ``label=hermes-profile=<profile_filter>`` (sweep only the
       caller's profile by default; a hermes process in profile A must not
       tear down profile B's containers)
@@ -179,6 +276,7 @@ def reap_orphan_containers(
     pair.
     """
     docker = docker_exe or find_docker() or "docker"
+    removed = _reap_abandoned_running(docker, profile_filter)
     filters = ["--filter", "label=hermes-agent=1", "--filter", "status=exited"]
     if profile_filter:
         filters.extend(["--filter", f"label=hermes-profile={_sanitize_label_value(profile_filter)}"])
@@ -191,24 +289,23 @@ def reap_orphan_containers(
         )
     except (subprocess.TimeoutExpired, OSError) as e:
         logger.debug("orphan reaper docker ps failed: %s", e)
-        return 0
+        return removed
     if listing.returncode != 0:
         logger.debug(
             "orphan reaper docker ps returned %d: %s",
             listing.returncode, listing.stderr.strip(),
         )
-        return 0
+        return removed
 
     candidate_ids = [ln.strip() for ln in listing.stdout.splitlines() if ln.strip()]
     if not candidate_ids:
-        return 0
+        return removed
 
     # Inspect each candidate to get FinishedAt; reap only those exited
     # long enough ago.  Doing this per-container (rather than bulk inspect)
     # keeps the failure blast radius to one container at a time.
     import datetime
     now = datetime.datetime.now(datetime.timezone.utc)
-    removed = 0
     for cid in candidate_ids:
         finished_at = _container_finished_at(docker, cid)
         if finished_at is None:
@@ -1370,11 +1467,23 @@ class DockerEnvironment(BaseEnvironment):
         # container-start time and never changes for the container's lifetime.
         profile_name = _sanitize_label_value(_get_active_profile_name())
         task_label = _sanitize_label_value(task_id)
+        # Who owns this container's lifetime. `persist_across_processes=False`
+        # promises the container dies with its process, and cleanup() honours
+        # that on a graceful exit — but a SIGKILLed process (OOM, dispatcher
+        # timeout kill, hard reclaim) never reaches atexit, and the container
+        # keeps RUNNING. reap_orphan_containers() only ever looked at
+        # `status=exited`, so despite its docstring it could not see that case
+        # at all: the container leaked permanently. These two labels are what
+        # let the reaper tell "abandoned by a dead owner" from "in use by a live
+        # sibling" without guessing. The boot id guards against PID reuse.
         label_args = [
             "--label", "hermes-agent=1",
             "--label", f"hermes-task-id={task_label}",
             "--label", f"hermes-profile={profile_name}",
             "--label", f"{_EGRESS_LABEL_KEY}={egress_label}",
+            "--label", f"hermes-owner-pid={os.getpid()}",
+            "--label", f"hermes-owner-boot={_boot_id()}",
+            "--label", f"hermes-persist={'1' if persist_across_processes else '0'}",
         ]
         # Save args for container recreation on "No such container" recovery.
         self._image = image
