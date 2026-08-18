@@ -672,6 +672,39 @@ def _egress_reuse_fingerprint(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
 
+_WORKSPACE_LABEL_KEY = "hermes-workspace"
+_EPHEMERAL_WORKSPACE = "ephemeral"
+
+
+def _workspace_reuse_fingerprint(host_source: Optional[str]) -> str:
+    """Stable Docker-label value for whatever is mounted at ``/workspace``.
+
+    Reuse used to match on ``(hermes-task-id, hermes-profile)`` alone. Every
+    kanban worker of a profile carries ``hermes-task-id=default``, so a
+    surviving container mounted on task A's workspace was a legal reuse
+    candidate for task B — and B then ran against A's files. Observed
+    2026-08-18: a worker attached to a leaked container and died on
+    ``cd: /…/leak: No such file or directory``.
+
+    Fingerprinted rather than stored literally, exactly like
+    :func:`_egress_reuse_fingerprint`: a workspace path can exceed the 63-char
+    label limit and would be mangled by :func:`_sanitize_label_value`, which
+    maps distinct paths onto the same value — the precise failure this is
+    meant to prevent. ``realpath`` first so a symlinked and a direct route to
+    one directory are one identity.
+
+    A container with no host-backed workspace (tmpfs) gets a constant: those
+    are interchangeable because they share no state.
+    """
+    if not host_source:
+        return _EPHEMERAL_WORKSPACE
+    try:
+        resolved = os.path.realpath(os.path.abspath(os.path.expanduser(host_source)))
+    except Exception:
+        resolved = str(host_source)
+    return hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:24]
+
+
 def _egress_enforce_on_docker(default: bool = True) -> bool:
     """Read proxy.enforce_on_docker with fail-safe defaulting."""
     try:
@@ -1105,6 +1138,22 @@ class DockerEnvironment(BaseEnvironment):
         elif workspace_explicitly_mounted:
             logger.debug("Skipping docker cwd mount: /workspace already mounted by user config")
 
+        # Whatever ended up behind /workspace, in the same precedence order the
+        # branches above use. This is the reuse identity: two containers are
+        # interchangeable only if they expose the SAME host directory there.
+        if bind_host_cwd:
+            workspace_source = host_cwd_abs
+        elif workspace_explicitly_mounted:
+            workspace_source = next(
+                (v.split(":/workspace", 1)[0]
+                 for v in (volumes or [])
+                 if isinstance(v, str) and ":/workspace" in v),
+                None,
+            )
+        else:
+            workspace_source = self._workspace_dir  # None => tmpfs => ephemeral
+        self._workspace_label = _workspace_reuse_fingerprint(workspace_source)
+
         # Mount credential files (OAuth tokens, etc.) declared by skills.
         # Read-only so the container can authenticate but not modify host creds.
         try:
@@ -1484,6 +1533,7 @@ class DockerEnvironment(BaseEnvironment):
             "--label", f"hermes-owner-pid={os.getpid()}",
             "--label", f"hermes-owner-boot={_boot_id()}",
             "--label", f"hermes-persist={'1' if persist_across_processes else '0'}",
+            "--label", f"{_WORKSPACE_LABEL_KEY}={self._workspace_label}",
         ]
         # Save args for container recreation on "No such container" recovery.
         self._image = image
@@ -1496,6 +1546,7 @@ class DockerEnvironment(BaseEnvironment):
             "hermes-task-id": task_label,
             "hermes-profile": profile_name,
             _EGRESS_LABEL_KEY: egress_label,
+            _WORKSPACE_LABEL_KEY: self._workspace_label,
         }
 
         # Cross-process container reuse (issue #20561 — docs claim "ONE long-lived
@@ -1932,6 +1983,59 @@ class DockerEnvironment(BaseEnvironment):
         mode = result.stdout.strip()
         return mode or None
 
+    def _reject_on_workspace(self, cid: str) -> bool:
+        """True when *cid* exposes a different host dir at ``/workspace``.
+
+        A mismatch is never reusable. It is additionally REMOVED only when it
+        is genuinely stale — ``hermes-persist=0`` (it was never meant to outlive
+        its process) AND its owner is provably gone. Both halves matter:
+
+        * a live owner means a sibling is working in that container right now,
+          and pulling it out from under them is the failure ADR-0077 avoided;
+        * ``hermes-persist=1`` means the container is a deliberate long-lived
+          resource that a later task with THAT workspace should still get to
+          reuse. Removing it because it is wrong for *us* would quietly delete
+          the thing ``docker_persist_across_processes: true`` exists to provide.
+
+        So a persist container on another workspace simply stands aside, and
+        this task gets its own — one long-lived container per workspace, which
+        is what the reuse contract meant all along.
+        """
+        try:
+            insp = subprocess.run(
+                [self._docker_exe, "inspect", "-f", "{{json .Config.Labels}}", cid],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=15, check=False, stdin=subprocess.DEVNULL,
+            )
+            labels = json.loads(insp.stdout.strip() or "{}") if insp.returncode == 0 else {}
+        except Exception as e:
+            logger.debug("workspace-guard inspect failed for %s: %s", cid[:12], e)
+            return True  # cannot prove it matches => do not reuse
+        if not isinstance(labels, dict):
+            return True
+        theirs = labels.get(_WORKSPACE_LABEL_KEY)
+        if theirs == self._workspace_label:
+            return False
+        logger.warning(
+            "Not reusing container %s: its /workspace fingerprint is %r but "
+            "this task needs %r.", cid[:12], theirs, self._workspace_label,
+        )
+        if labels.get("hermes-persist") == "0" and _owner_is_gone(labels):
+            try:
+                subprocess.run(
+                    [self._docker_exe, "rm", "-f", cid],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=30, check=False,
+                    stdin=subprocess.DEVNULL,
+                )
+                logger.info(
+                    "Removed stale container %s (workspace mismatch, "
+                    "hermes-persist=0, owner gone)", cid[:12],
+                )
+            except (subprocess.TimeoutExpired, OSError) as e:
+                logger.debug("workspace-guard rm failed for %s: %s", cid[:12], e)
+        return True
+
     def _find_reusable_container(
         self,
         task_label: str,
@@ -1949,6 +2053,12 @@ class DockerEnvironment(BaseEnvironment):
         Restricted to the docker-stored label set this class creates; never
         matches containers that happened to be named ``hermes-*`` but were
         started by some other tool.
+
+        Candidates are additionally rejected when their ``/workspace`` does not
+        resolve to the same host directory as ours — see
+        :meth:`_reject_on_workspace`. That check is here rather than at the
+        call site so both entry points (``__init__`` and
+        ``_recreate_container``) get it.
         """
         try:
             filters = [
@@ -2018,6 +2128,11 @@ class DockerEnvironment(BaseEnvironment):
                 if len(parts) != 2:
                     continue
                 cid, state = parts[0], parts[1].lower()
+            # (task, profile) is not an identity: every kanban worker of a
+            # profile is hermes-task-id=default, so this candidate may be
+            # mounted on a completely different workspace.
+            if self._reject_on_workspace(cid):
+                continue
             if first is None:
                 first = (cid, state)
             if state == "running" and running is None:
