@@ -161,3 +161,23 @@ def test_decompose_returns_false_when_task_not_triage(kanban_home):
     assert "not in triage" in outcome.reason
 
 
+
+def test_generated_contract_is_role_aware():
+    command = decomp._contract_block("verifier", "scratch")
+    assert "verification_command" in command
+    assert "verification_exit_code" in command
+    assert "tests_run" in command
+    assert "evidence_calls" not in command
+
+    research = decomp._contract_block("scout", "scratch")
+    assert "evidence_calls" in research
+    assert "verification_exit_code" not in research
+
+    synthesis = decomp._contract_block("synthesizer", "scratch")
+    assert "evidence_calls" in synthesis
+    assert "verification_exit_code" not in synthesis
+
+    frontend = decomp._contract_block("frontend-design", "worktree")
+    assert "verification_command" in frontend
+    assert "commit_sha" in frontend
+    assert "artifacts" in frontend

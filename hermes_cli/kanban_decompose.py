@@ -293,24 +293,24 @@ def _normalize_assignee_choice(
 # Deterministic on purpose: derived from the child's role and workspace kind in
 # Python, never asked of the model. A contract the model forgot to write is a
 # contract the gate cannot enforce.
-_MUTATING_ROLES = {"implementer", "fixer"}
+_MUTATING_ROLES = {"implementer", "fixer", "frontend-design"}
+_COMMAND_ROLES = _MUTATING_ROLES | {"verifier", "diagnostic"}
 
 
 def _contract_block(assignee: Optional[str], workspace_kind: Optional[str]) -> str:
-    """The AUTO-CONTRACT text for one generated child.
+    """Build a role-aware mechanical completion contract for one child.
 
-    ``verification_exit_code`` is always required: every child ends in some
-    decisive command. ``commit_sha`` and ``artifacts`` are required only where
-    they can honestly be produced — a worktree task by a role that writes files.
-    A read-only or judging role is never asked for an artifact it cannot make,
-    which is what made a read-only role fabricate one on 2026-08-18.
+    Command-capable roles must report the exact verification command Hermes
+    actually ran. Read/research/synthesis roles instead report observed evidence
+    calls, so the decomposer never requires a shell from a role that should not
+    have one.
     """
-    keys = ["verification_exit_code", "tests_run"]
-    mutating = (workspace_kind == "worktree"
-                and (assignee or "") in _MUTATING_ROLES)
+    role = assignee or ""
+    command_role = role in _COMMAND_ROLES
+    keys = (["verification_command", "verification_exit_code", "tests_run"]
+            if command_role else ["evidence_calls"])
+    mutating = workspace_kind == "worktree" and role in _MUTATING_ROLES
     if mutating:
-        # A dependent child is branched from THIS child's commit, so "done"
-        # has to mean "committed".
         keys.extend(["commit_sha", "artifacts"])
     lines = [
         "",
@@ -323,19 +323,29 @@ def _contract_block(assignee: Optional[str], workspace_kind: Optional[str]) -> s
         "",
         "min_tests: 0",
         "",
-        "Each must carry real evidence. `verification_exit_code` is the exit "
-        "code of the command that decides whether this task is done; a non-zero "
-        "value means call kanban_block, not kanban_complete. `tests_run` is how "
-        "many tests actually executed — report 0 honestly if this task runs "
-        "none.",
     ]
+    if command_role:
+        lines.append(
+            "`verification_command` is the exact decisive command you actually "
+            "ran. `verification_exit_code` is that command's real exit code; a "
+            "non-zero value means call kanban_block, not kanban_complete. "
+            "`tests_run` is how many tests actually executed — report 0 honestly "
+            "when the decisive command is not a test suite. Runtime evidence is "
+            "checked against the command and exit code you report."
+        )
+    else:
+        lines.append(
+            "`evidence_calls` is the number of real read/research/controller tool "
+            "calls used to produce this result. It must be at least 1 and cannot "
+            "exceed the runtime-observed evidence calls for this task. If the "
+            "required evidence capability is unavailable, call kanban_block with "
+            "kind=capability instead of completing."
+        )
     if mutating:
         lines.append(
             "`commit_sha` is the output of `git -C $HERMES_KANBAN_WORKSPACE log "
             "-1 --format=%H` AFTER you commit; a dependent task is branched "
-            "from it, so uncommitted work is invisible to the rest of the "
-            "chain. `artifacts` lists the paths you actually created or "
-            "changed — they are checked on disk."
+            "from it. `artifacts` lists paths you actually created or changed."
         )
     return "\n".join(lines)
 
