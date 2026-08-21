@@ -7465,7 +7465,15 @@ def decompose_triage_task(
             # A fan-in child has parents too, so it parks here and stays parked:
             # the hook refuses to guess a merge base, which is the intended end
             # state, not a regression.
-            child_status = "scheduled" if (child.get("parents") or []) else "todo"
+            # Only dependent worktree children need the handoff hook to park
+            # them until a verified parent commit becomes their branch base.
+            # Scratch/dir children have no Git base to prepare and must stay on
+            # the native todo -> recompute_ready dependency path.
+            child_status = (
+                "scheduled"
+                if (child.get("parents") or []) and child_ws_kind == "worktree"
+                else "todo"
+            )
             conn.execute(
                 "INSERT INTO tasks "
                 "(id, title, body, assignee, status, workspace_kind, "
