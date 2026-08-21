@@ -439,16 +439,24 @@ def decompose_task(
                 default_assignee=default_assignee,
                 valid_names=valid_names,
             )
+        contract_assignee = task.assignee or assignee_val or default_assignee
         if title_val is None and body_val is None:
             return DecomposeOutcome(
                 task_id, False, "decomposer returned fanout=false with no title/body",
             )
+        # A fanout=false root is still decomposer-routed work, so give it the
+        # same mechanical handoff contract as a generated child. Otherwise the
+        # most common single-worker path can self-complete without evidence.
+        contracted_body = (body_val if body_val is not None else (task.body or ""))
+        contracted_body = contracted_body.rstrip() + _contract_block(
+            contract_assignee, task.workspace_kind
+        )
         with kb.connect_closing() as conn:
             ok = kb.specify_triage_task(
                 conn,
                 task_id,
                 title=title_val,
-                body=body_val,
+                body=contracted_body,
                 assignee=assignee_val,
                 author=audit_author,
             )

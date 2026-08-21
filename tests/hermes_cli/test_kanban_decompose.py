@@ -143,6 +143,8 @@ def test_decompose_fanout_false_invalid_llm_assignee_uses_default(kanban_home):
         task = kb.get_task(conn, tid)
     assert task is not None
     assert task.assignee == "fallback"
+    assert "AUTO-CONTRACT" in task.body
+    assert "evidence_calls" in task.body
 
 
 def test_decompose_returns_false_when_task_not_triage(kanban_home):
