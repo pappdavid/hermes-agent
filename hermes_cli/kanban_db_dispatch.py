@@ -1488,6 +1488,132 @@ def _clear_failure_counter(conn: sqlite3.Connection, task_id: str) -> None:
         )
 
 
+_HERMES_HOME_REALPATH = None  # resolved lazily; credential-law boundary
+
+
+def _task_declared_sources(body: Optional[str]) -> list[str]:
+    """Parse a ``sources:`` declaration from a card body.
+
+    Accepted forms (last one wins per line, all lines collected):
+      ``sources: /path/a, /path/b``
+      ``- sources: /path/a`` (list-item form)
+    Lines that are part of fenced code blocks are ignored (a naive fence
+    toggle on ``` markers). Empty list = no declaration = guard neutral.
+    """
+    if not body:
+        return []
+    out: list[str] = []
+    in_fence = False
+    for raw in body.splitlines():
+        line = raw.strip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        low = line.lower()
+        if low.startswith("sources:") or low.startswith("- sources:"):
+            val = line.split(":", 1)[1].strip()
+            for part in val.split(","):
+                part = part.strip().strip('"').strip("'")
+                if part:
+                    out.append(part)
+    return out
+
+
+def _profile_terminal_config(assignee: str) -> dict:
+    """Read the worker profile's ``terminal:`` section the same way the worker
+    would see it (profile-scoped HERMES_HOME -> config.yaml). Never imports the
+    active-profile config cache. Read-only; any failure returns {} (guard then
+    stays neutral — we refuse to block spawns on unreadable config)."""
+    try:
+        from hermes_cli.profiles import resolve_profile_env
+        from utils import fast_safe_load
+        profile_home = Path(resolve_profile_env(assignee))
+        cfg_path = profile_home / "config.yaml"
+        if not cfg_path.is_file():
+            return {}
+        data = fast_safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        term = data.get("terminal") or {}
+        return term if isinstance(term, dict) else {}
+    except Exception:
+        return {}
+
+
+def _sandbox_cannot_mount(term: dict, source: str) -> Optional[str]:
+    """Why this declared source cannot reach the worker's sandbox, or None."""
+    backend = (term.get("backend") or term.get("env_type") or "local").strip()
+    if backend == "local":
+        return None  # local backend sees the host FS directly
+    if backend != "docker":
+        return None  # ssh/modal/etc. out of scope for this guard
+    # Credential law (David, 2026-09-10): NOTHING under ~/.hermes ever mounts.
+    # Checked against BOTH the literal home (~/.hermes) and the process-resolved
+    # HERMES_HOME, so profile re-homes and sandboxed test homes cannot dodge it.
+    try:
+        src_real = str(Path(source).resolve())
+        roots = {str(Path.home() / ".hermes")}
+        try:
+            from hermes_constants import get_hermes_home
+            roots.add(str(Path(get_hermes_home()).resolve()))
+        except Exception:
+            pass
+        for hermes_root in roots:
+            if src_real == hermes_root or src_real.startswith(hermes_root + os.sep):
+                return (f"credential law: {source} is under ~/.hermes and may never "
+                        f"mount into a sandbox")
+    except Exception:
+        pass
+    volumes = term.get("docker_volumes") or []
+    if not isinstance(volumes, list):
+        volumes = []
+    src_real = str(Path(source).resolve())
+    for vol in volumes:
+        if not isinstance(vol, str):
+            continue
+        host_part = vol.split(":")[0].strip()
+        if not host_part:
+            continue
+        try:
+            host_real = str(Path(host_part).resolve())
+        except Exception:
+            continue
+        if src_real == host_real or src_real.startswith(host_real + os.sep):
+            return None  # covered by an existing bind mount
+    return (f"declared source {source} is not mounted into the {backend} "
+            f"sandbox (add terminal.docker_volumes bind or re-lane the card)")
+
+
+def _check_source_mount_guard(
+    conn: sqlite3.Connection, task_id: str, assignee: Optional[str],
+) -> Optional[str]:
+    """Patch-0011: refuse to spawn docker-lane cards with unmountable sources.
+
+    Reads the card body's ``sources:`` lines + the assignee profile's terminal
+    backend. Neutral when: no sources declared, backend is local, or profile
+    config is unreadable (never guess-block on config failure). Returns a
+    guard reason string or None.
+    """
+    if not assignee:
+        return None
+    try:
+        row = conn.execute("SELECT body FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        body = row["body"] if row else None
+    except sqlite3.Error:
+        return None
+    sources = _task_declared_sources(body)
+    if not sources:
+        return None
+    term = _profile_terminal_config(assignee)
+    if not term:
+        return None  # unreadable config: stay neutral, never block on a guess
+    for src in sources:
+        why = _sandbox_cannot_mount(term, src)
+        if why is not None:
+            return why
+    return None
+
+
 def check_respawn_guard(
     conn: sqlite3.Connection, task_id: str, *, lane: str = "ready",
 ) -> Optional[str]:
@@ -2024,6 +2150,12 @@ def _dispatch_lane_task(
             result.skipped_per_profile_capped.append((task_id, assignee, current))
             return False
     guard_reason = check_respawn_guard(conn, task_id, lane=lane)
+    if guard_reason is None:
+        # Patch-0011 spawn guard: refuse to spawn docker-lane cards whose body
+        # declares sources the sandbox cannot mount (fail fast at dispatch
+        # instead of burning a run that blocks mid-flight). Also enforces the
+        # standing credential law: NOTHING under ~/.hermes ever mounts.
+        guard_reason = _check_source_mount_guard(conn, task_id, assignee)
     if guard_reason is not None:
         result.respawn_guarded.append((task_id, guard_reason))
         # Event so ``hermes kanban tail`` shows why the task looks stuck.
