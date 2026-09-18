@@ -183,15 +183,55 @@ class _Trunc(TruncationVerdict):
         return getattr(self.response, "id", "") == PARTIAL_STREAM_STUB_ID
 
 
-def _abort_reason(agent: Any, content: Any, has_tool_calls: bool) -> Optional[tuple]:
+def _has_structured_reasoning(message: Any) -> bool:
+    """Return whether a normalized provider message carries structured reasoning.
+
+    GLM and other OpenAI-compatible reasoning providers put the thinking in
+    ``reasoning_content`` or ``reasoning_details`` while leaving ``content``
+    empty.  Those fields must participate in the same thinking-budget guard as
+    inline ``<think>`` blocks.
+    """
+    if message is None:
+        return False
+    for field in ("reasoning_content",):
+        value = getattr(message, field, None)
+        if isinstance(value, str):
+            if value.strip():
+                return True
+        elif value:
+            return True
+    details = getattr(message, "reasoning_details", None)
+    if isinstance(details, (list, tuple)):
+        return any(bool(detail) for detail in details)
+    return bool(details)
+
+
+def _abort_reason(
+    agent: Any,
+    content: Any,
+    has_tool_calls: bool,
+    *,
+    structured_reasoning: bool = False,
+) -> Optional[tuple]:
     """``(vprint, user response, error)`` when continuation must NOT be attempted:
-    thinking exhausted the budget (reasoning blocks with no visible text after them —
-    ``content=None`` from non-<think> models is normal truncation), or a repetition loop
-    burned the budget on one fragment (reasoning stripped first)."""
+    thinking exhausted the budget (inline or structured reasoning with no visible
+    text after it — ``content=None`` from non-reasoning models is normal
+    truncation), or a repetition loop burned the budget on one fragment
+    (reasoning stripped first)."""
     if has_tool_calls:
         return None
     if content and _THINK_TAG_RE.search(content) and not agent._has_content_after_think_block(content):
         return _THINKING_EXHAUSTED
+    if structured_reasoning:
+        if content is None:
+            return _THINKING_EXHAUSTED
+        if isinstance(content, str):
+            if not content.strip():
+                return _THINKING_EXHAUSTED
+        else:
+            visible_content = agent._strip_think_blocks(content)
+            if not visible_content or not str(visible_content).strip():
+                return _THINKING_EXHAUSTED
     visible = agent._strip_think_blocks(content) if isinstance(content, str) else content
     if visible and is_repetition_dominated(visible):
         return _REPETITION_DOMINATED
@@ -418,8 +458,14 @@ def recover_from_truncation(
     _trunc_msg = normalize_response_for_agent(agent, response)
     _trunc_content = getattr(_trunc_msg, "content", None) if _trunc_msg else None
     _trunc_has_tool_calls = bool(getattr(_trunc_msg, "tool_calls", None)) if _trunc_msg else False
+    _trunc_has_structured_reasoning = _has_structured_reasoning(_trunc_msg)
 
-    abort = _abort_reason(agent, _trunc_content, _trunc_has_tool_calls)
+    abort = _abort_reason(
+        agent,
+        _trunc_content,
+        _trunc_has_tool_calls,
+        structured_reasoning=_trunc_has_structured_reasoning,
+    )
     if abort is not None:
         line, user_response, error = abort
         agent._vprint(f"{agent.log_prefix}{line}", force=True, diagnostic=True)
