@@ -494,7 +494,22 @@ _PROVIDER_ALIASES = dict((
 # MUST match the labeled entry in website/static/api/model-catalog.json. Deliberately a capable
 # low-cost model rather than the curated lists' entry [0]: aggregator lists are ordered
 # most-capable-first, so [0] is the priciest Anthropic flagship.
-PREFERRED_SILENT_DEFAULT_MODEL = "z-ai/glm-5.2"
+PREFERRED_SILENT_DEFAULT_MODEL = "z-ai/glm-5.3-flash"
+# GLM5.2 PROHIBITED estate-wide (David ruling 2026-09-22): the base constant must not name it.
+# glm-5.3-flash is the proven nous main lane; nous has no :free-suffixed SKU (Portal-priced).
+# Estate cost law (patch 0013): a silent default must never be a metered SKU when a free one
+# exists on that provider. Per-provider overrides win over PREFERRED_SILENT_DEFAULT_MODEL;
+# providers not listed keep the base constant. ":free"-suffixed ids only exist on aggregators
+# (Nous free-tier is Portal-priced, not id-suffixed), so each provider gets its own id.
+PREFERRED_SILENT_DEFAULT_OVERRIDES = {
+    "openrouter": "poolside/laguna-s-2.1:free",
+    "nous": "z-ai/glm-5.3-flash",
+}
+# nous override: the static catalog labels z-ai/glm-5.2 as the nous default and that cache
+# label wins before the base constant — the override is the only enforcement point. glm-5.3-flash
+# is the proven main lane (nous has no :free SKU; GLM5.2 prohibited, David 2026-09-22).
+# openrouter override: laguna-s-2.1:free is proven-$0 by provider receipts and in active estate
+# use (auxiliary compression/skills_hub); replaces banned z-ai/glm-5.2:free (David 2026-09-22).
 
 
 # Providers whose *silent* auto-default goes through the cost-safe catalog-labeled default

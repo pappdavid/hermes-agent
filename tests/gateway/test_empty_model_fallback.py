@@ -95,3 +95,27 @@ class TestResolveGatewayModel:
     def test_string_model_config(self):
         from gateway.run import _resolve_gateway_model
         assert _resolve_gateway_model({"model": "my-model"}) == "my-model"
+
+
+class TestEstateSilentDefaultOverrides:
+    """Estate carry (patch 0013 + GLM5.2 ban, David 2026-09-22): override-table providers
+    resolve to their override regardless of the remote catalog label — a remote rotation can
+    never resolve a metered or banned SKU as a silent default."""
+
+    def test_override_beats_remote_label(self):
+        from hermes_cli import models as models_mod
+
+        with patch(
+            "hermes_cli.model_catalog.get_default_model_from_cache",
+            return_value="qwen/qwen3.8-max-0902",
+        ):
+            # nous is estate-overridden (GLM5.2 banned; glm-5.3-flash is the proven main
+            # lane): ban law beats remote label rotation.
+            assert models_mod.get_preferred_silent_default_model("nous") == "z-ai/glm-5.3-flash"
+            # openrouter override: laguna-s-2.1:free is proven-$0 by provider receipts.
+            assert (
+                models_mod.get_preferred_silent_default_model("openrouter")
+                == "poolside/laguna-s-2.1:free"
+            )
+            # Unlisted providers keep upstream label-overrides-constant behavior.
+            assert models_mod.get_preferred_silent_default_model("groq") == "qwen/qwen3.8-max-0902"

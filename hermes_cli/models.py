@@ -447,8 +447,14 @@ def get_nous_recommended_aux_model(
 
 
 def get_preferred_silent_default_model(provider: str = "openrouter") -> str:
-    """Silent-default model id: the cached remote catalog's ``"default": true`` label (never hits the
-    network — safe on hot paths), else :data:`PREFERRED_SILENT_DEFAULT_MODEL`."""
+    """Silent-default model id. Estate cost law first (patch 0013): providers listed in
+    :data:`PREFERRED_SILENT_DEFAULT_OVERRIDES` always resolve to their override — the remote
+    catalog label may be a metered SKU and a silent default must never bill. Unlisted providers
+    keep upstream behavior: cached ``"default": true`` label (never hits the network — safe on
+    hot paths), else :data:`PREFERRED_SILENT_DEFAULT_MODEL`."""
+    from hermes_cli.models_catalog_static import PREFERRED_SILENT_DEFAULT_OVERRIDES
+    if provider in PREFERRED_SILENT_DEFAULT_OVERRIDES:
+        return PREFERRED_SILENT_DEFAULT_OVERRIDES[provider]
     try:
         from hermes_cli.model_catalog import get_default_model_from_cache
         labeled = get_default_model_from_cache(provider)
