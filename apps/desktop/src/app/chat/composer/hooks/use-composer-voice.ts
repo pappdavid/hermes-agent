@@ -8,6 +8,7 @@ import { triggerHaptic } from '@/lib/haptics'
 import { adoptSpokenReplySession, markAssistantIdSpoken, resolveSpokenReply } from '@/lib/spoken-reply'
 import { CONVERSATION_LEASE, READ_ALOUD_LEASE, syncTtsLease } from '@/lib/tts-lease'
 import { toLiveHistory } from '@/lib/voice-live'
+import { DEFAULT_IDLE_SILENCE_MS } from '@/lib/voice-live-idle-gate'
 import { clearWakeIndicator, syncWakeIndicatorWithVoice } from '@/lib/wake-indicator'
 import { $voiceConversationStartRequest, takeVoiceConversationStart } from '@/store/composer'
 import { resetBrowseState } from '@/store/composer-input-history'
@@ -233,6 +234,16 @@ export function useComposerVoice({
     enabled: voiceConversationActive && liveEngineActive,
     onFatalError: () => setVoiceConversationActive(false),
     onInterrupt,
+    // The idle gate closes the billed GPT-Live session after a sustained lull and
+    // reopens it on speech; settings come from the backend status payload
+    // (`voice.gpt_live.idle_gate` / `idle_silence_ms`), defaulting on / 3 minutes.
+    gateConfig: {
+      enabled: $voiceLiveStatus.get()?.idleGate.enabled ?? true,
+      silenceMs: $voiceLiveStatus.get()?.idleGate.silenceMs ?? DEFAULT_IDLE_SILENCE_MS
+    },
+    // Transcribes the buffered pre-roll after an idle-gate reopen so the model has
+    // the words the reconnect missed.
+    onTranscribeAudio,
     onStopWord: () => setVoiceConversationActive(false),
     onSubmit: submitLiveDelegation,
     pendingResponse: pendingTurnResponse,

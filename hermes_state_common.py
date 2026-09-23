@@ -578,6 +578,46 @@ CREATE INDEX IF NOT EXISTS idx_session_model_usage_session ON session_model_usag
 CREATE INDEX IF NOT EXISTS idx_session_model_usage_model ON session_model_usage(model);
 CREATE INDEX IF NOT EXISTS idx_async_delegations_delivery
     ON async_delegations(delivery_state, completed_at);
+
+-- Voice-live project binding + async-result parking (#t_a26bfd78).
+--
+-- Every GPT-Live WebRTC session is bound at creation to a project_id (required)
+-- and the profile that opened it; parked results are routed by
+-- (project_id, session_id, correlation_id) and never leak across projects.
+CREATE TABLE IF NOT EXISTS voice_live_sessions (
+    connection_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    profile TEXT NOT NULL DEFAULT '',
+    session_key TEXT NOT NULL DEFAULT '',
+    active_correlation_id TEXT,
+    created_at REAL NOT NULL,
+    last_active_at REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_voice_live_sessions_project
+    ON voice_live_sessions(project_id, last_active_at DESC);
+
+-- Parked voice-live turn results: a delegation that completed while the billed
+-- voice session was closed (idle-gate) parks its result here so the reopened
+-- session delivers it EXACTLY ONCE. ``revision`` is a monotonic per-project
+-- counter that fences stale/cross-project rows: a reopen only dequeues rows
+-- whose (project_id, correlation_id) match, and delivery clears the row.
+-- ``delivered`` is a CAS guard: a row is claimable only once.
+CREATE TABLE IF NOT EXISTS voice_live_parking (
+    project_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    result_json TEXT NOT NULL,
+    usage_seconds REAL,
+    created_at REAL NOT NULL,
+    delivered_at REAL,
+    delivered INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project_id, session_id, correlation_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_voice_live_parking_pending
+    ON voice_live_parking(project_id, delivered, created_at ASC);
 """
 
 # Indexes on later-added columns must run AFTER _reconcile_columns(), or executescript fails on legacy DBs.

@@ -27,6 +27,10 @@ export interface VoiceLiveStatus {
   reason: null | string
   model: string
   voice: string
+  /** Idle-gate settings resolved from the backend (`voice.gpt_live.idle_gate` /
+   *  `idle_silence_ms`): close the billed session after sustained silence, reopen on
+   *  speech. Older backends that omit the payload keep the gate on with the default. */
+  idleGate: { enabled: boolean; silenceMs: number }
 }
 
 export interface LiveHistoryMessage {
@@ -80,7 +84,15 @@ const CONTEXT_MAX_FRAGMENTS = 80
 
 export async function fetchVoiceLiveStatus(): Promise<null | VoiceLiveStatus> {
   try {
-    const response = await hermesApi<{ ok: boolean } & VoiceLiveStatus>({
+    const response = await hermesApi<{
+      available?: boolean
+      idle_gate?: { enabled?: boolean; silence_ms?: number }
+      mode?: string
+      model?: string
+      ok: boolean
+      reason?: null | string
+      voice?: string
+    }>({
       ...profileScoped(),
       path: '/api/audio/voice-live/status'
     })
@@ -92,9 +104,13 @@ export async function fetchVoiceLiveStatus(): Promise<null | VoiceLiveStatus> {
     return {
       available: Boolean(response.available),
       mode: response.mode === 'gpt-live' ? 'gpt-live' : 'chained',
-      model: response.model,
+      model: response.model ?? '',
       reason: response.reason ?? null,
-      voice: response.voice
+      voice: response.voice ?? '',
+      idleGate: {
+        enabled: response.idle_gate?.enabled !== false,
+        silenceMs: typeof response.idle_gate?.silence_ms === 'number' ? response.idle_gate.silence_ms : 180_000
+      }
     }
   } catch {
     // Older backend without the endpoint → chained.

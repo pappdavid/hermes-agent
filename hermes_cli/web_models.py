@@ -233,8 +233,17 @@ class TTSSpeakRequest(BaseModel):
 
 class VoiceLiveSessionRequest(BaseModel):
     """POST /api/audio/voice-live/session: the renderer's WebRTC SDP offer plus optional prior
-    text turns (``{"type":"message","role":..,"content":[..]}``) to seed the live voice model."""
+    text turns (``{"type":"message","role":..,"content":[..]}``) to seed the live voice model.
+
+    ``project_id`` is REQUIRED and binds the OpenAI live session to a specific project's
+    store; parked results are routed by ``(project_id, session_id, correlation_id)`` and a
+    result never leaks across projects. ``correlation_id`` is the live delegation id the
+    active voice session is currently servicing (or None); it disambiguates which parked
+    result belongs to the reopened session.
+    """
     sdp: str
+    project_id: str
+    correlation_id: Optional[str] = None
     history: Optional[List[Dict[str, Any]]] = None
 
 class TTSLeaseRequest(BaseModel):

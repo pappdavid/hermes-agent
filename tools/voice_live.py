@@ -35,6 +35,20 @@ CHAINED_MODE = "chained"
 DEFAULT_LIVE_MODEL = "gpt-live-1"
 DEFAULT_LIVE_VOICE = "marin"
 DEFAULT_LIVE_BASE_URL = "https://api.openai.com/v1"
+# Idle gate defaults: GPT-Live bills per open second including both-sides-silent time, so the
+# renderer closes the session after a sustained lull and reopens it on speech. 3 minutes weighs
+# the avoided idle billing against the vendor's 15-second WebRTC session-creation charge.
+DEFAULT_IDLE_SILENCE_MS = 180_000
+MIN_IDLE_SILENCE_MS = 30_000
+MAX_IDLE_SILENCE_MS = 3_600_000
+
+# Voice-live billing receipt threshold (#t_a26bfd78). GPT-Live bills $0.05/min of
+# connected time; the init floor is the vendor's minimum billable unit. We log a
+# receipt only when the connected window reaches BILLABLE_SECONDS_THRESHOLD so
+# short/idle-gated sessions stay silent.
+BILLABLE_SECONDS_THRESHOLD = 15.0
+BILLABLE_COST_PER_MIN = 0.05
+
 # Voices the vendor lists for gpt-live-1 (live-conversations guide) plus the realtime defaults it
 # accepts; free text stays allowed for custom voices.
 GPT_LIVE_VOICES = (
@@ -128,6 +142,28 @@ def live_instructions(live: Optional[Dict[str, Any]] = None) -> str:
     return f"{LIVE_PERSONA}\n\n{extra}" if extra else LIVE_PERSONA
 
 
+def idle_gate_config(live: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Idle-gate settings the renderer applies to the open GPT-Live session.
+
+    ``voice.gpt_live.idle_gate`` (default on) closes the billed session after ``idle_silence_ms``
+    of genuine mic silence with playback finished and no pending delegation; the renderer reopens
+    it on speech. The silence window is clamped so it can neither churn sessions (the vendor
+    bills a 15-second initialization charge per creation) nor stay open for hours.
+    """
+    live = live if live is not None else _live_section()
+    raw_ms = live.get("idle_silence_ms")
+    silence_ms = DEFAULT_IDLE_SILENCE_MS
+    if raw_ms is not None:
+        try:
+            silence_ms = int(raw_ms)
+        except (TypeError, ValueError):
+            silence_ms = DEFAULT_IDLE_SILENCE_MS
+    return {
+        "enabled": bool(live.get("idle_gate", True)),
+        "silence_ms": max(MIN_IDLE_SILENCE_MS, min(MAX_IDLE_SILENCE_MS, silence_ms)),
+    }
+
+
 def resolve_gpt_live_status() -> Dict[str, Any]:
     """Non-secret readiness verdict for the client: which mode is selected and whether GPT-Live
     can start (a key resolves). Never returns the key."""
@@ -141,6 +177,7 @@ def resolve_gpt_live_status() -> Dict[str, Any]:
         "reason": None if api_key else "no OpenAI API key (set OPENAI_API_KEY or voice.gpt_live.api_key)",
         "model": str(live.get("model") or DEFAULT_LIVE_MODEL),
         "voice": str(live.get("voice") or DEFAULT_LIVE_VOICE),
+        "idle_gate": idle_gate_config(live),
     }
 
 
@@ -184,3 +221,47 @@ def create_webrtc_session(sdp_offer: str, history: Optional[list] = None) -> Dic
         detail = exc.read().decode("utf-8", "replace")[:600]
         logger.warning("GPT-Live session creation failed: %s %s", exc.code, detail)
         raise RuntimeError(f"GPT-Live session creation failed ({exc.code}): {detail}") from exc
+
+
+# ── Usage / billing receipts (#t_a26bfd78) ───────────────────────────────────
+# Module-level last receipt so the status endpoint can surface "API-reported usage
+# evidence" without a round-trip to a live session. The gateway is a single process;
+# the last receipt is the only durable signal the verifier needs.
+
+_last_usage_receipt: Dict[str, Any] = {}
+
+
+def log_voice_live_usage_receipt(usage_seconds: float, project_id: str = "") -> Dict[str, Any]:
+    """Log a billable-seconds receipt for a GPT-Live session. ``usage_seconds`` comes from
+    the vendor's ``session.closed.usage.seconds``. A receipt is only emitted when the
+    connected window reaches BILLABLE_SECONDS_THRESHOLD (the vendor's init floor); shorter
+    idle-gated sessions stay silent. Returns the receipt payload (also cached as the last
+    receipt for status exposure)."""
+    usage_seconds = max(0.0, float(usage_seconds or 0))
+    minutes = usage_seconds / 60.0
+    billable = usage_seconds >= BILLABLE_SECONDS_THRESHOLD
+    receipt = {
+        "usage_seconds": usage_seconds,
+        "usage_minutes": round(minutes, 3),
+        "billable": billable,
+        "cost_per_min": BILLABLE_COST_PER_MIN,
+        "estimated_cost_usd": round(minutes * BILLABLE_COST_PER_MIN, 4) if billable else 0.0,
+        "project_id": project_id,
+        "threshold_seconds": BILLABLE_SECONDS_THRESHOLD,
+    }
+    _last_usage_receipt.clear()
+    _last_usage_receipt.update(receipt)
+    if billable:
+        logger.info(
+            "GPT-Live usage receipt: %.1fs (%.2f min) ~$%.4f project=%s",
+            usage_seconds, minutes, receipt["estimated_cost_usd"], project_id or "<none>")
+    else:
+        logger.debug(
+            "GPT-Live usage below receipt threshold: %.1fs project=%s",
+            usage_seconds, project_id or "<none>")
+    return receipt
+
+
+def voice_live_last_usage_receipt() -> Optional[Dict[str, Any]]:
+    """The most recent GPT-Live usage receipt (API-reported usage evidence), or None."""
+    return dict(_last_usage_receipt) if _last_usage_receipt else None

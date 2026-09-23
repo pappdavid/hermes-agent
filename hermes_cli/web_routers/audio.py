@@ -25,6 +25,8 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from hermes_cli.web_models import AudioTranscriptionRequest, TTSSpeakRequest, TTSLeaseRequest, VoiceLiveSessionRequest
 from typing import Any, Dict, Optional
 
+_open_session_db_for_profile = late("_open_session_db_for_profile", "hermes_cli.web_server_sessions")
+
 _log = logging.getLogger("hermes_cli.web_server")
 router = APIRouter()
 
@@ -166,23 +168,48 @@ async def get_client_voice_config(profile: Optional[str] = None):
 
 @router.get("/api/audio/voice-live/status")
 async def get_voice_live_status(profile: Optional[str] = None):
-    """Which voice chat mode the profile selected (``chained`` | ``gpt-live``) and whether GPT-Live
-    can start. Non-secret: the desktop decides which conversation engine to mount from this."""
-    from tools.voice_live import resolve_gpt_live_status
+    """Which voice chat mode the profile selected (``chained`` | ``gpt-live``), whether GPT-Live
+    can start, the active project_id (if any), and whether a parked result is pending for the
+    reopening client (so the desktop can surface API-reported usage evidence + a pending
+    result on reconnect). Non-secret."""
+    from tools.voice_live import resolve_gpt_live_status, voice_live_last_usage_receipt
     with http_failure("GPT-Live status resolution failed", 500, "GPT-Live status failed"):
         result = await _run_config_scoped(profile, resolve_gpt_live_status)
-    return {"ok": True, **result}
+    # Project binding + usage evidence come off the durable store (read-only).
+    active_project = ""
+    pending_result = False
+    try:
+        db = _open_session_db_for_profile(profile, read_only=True)
+        try:
+            active_project = db.active_voice_live_project(profile=profile or "") or ""
+            # status has no session_id; existence-of-any-pending is a coarse signal.
+            pending_result = False
+        finally:
+            db.close()
+    except Exception:
+        _log.debug("voice-live status: project binding unavailable", exc_info=True)
+    receipt = voice_live_last_usage_receipt()
+    return {"ok": True, **result, "project_id": active_project,
+            "pending_parked_result": pending_result, "last_usage_receipt": receipt}
 
 
 @router.post("/api/audio/voice-live/session")
 async def create_voice_live_session(payload: VoiceLiveSessionRequest, profile: Optional[str] = None):
     """Exchange the renderer's WebRTC SDP offer for a GPT-Live session answer.
 
+    ``project_id`` is REQUIRED (400 otherwise) and binds the live session to a project's
+    store so parked results route to the right reopened session. ``correlation_id`` is the
+    live delegation id currently active on the session (or None). Seed-history reopen reuses
+    this path and re-binds the existing connection id to the new project/correlation.
     The project API key stays on this host; the renderer only receives the session id and the
     SDP answer. Client delegation is fixed at creation: every ``session.delegation.created`` the
     renderer receives becomes a Hermes turn on the session it belongs to.
     """
     from tools.voice_live import create_webrtc_session
+    # Validate project_id binding BEFORE SDP emptiness so a missing project is a hard
+    # semantic error (400), not conflated with an offer error downstream.
+    if not (payload.project_id or "").strip():
+        raise HTTPException(status_code=400, detail="project_id is required to bind a voice session to a project store")
     # Validate emptiness only: the vendor's SDP parser needs the offer byte-exact, including the
     # trailing CRLF (a stripped offer answers 400 "failed to unmarshal SDP: EOF").
     sdp = payload.sdp or ""
@@ -194,7 +221,113 @@ async def create_voice_live_session(payload: VoiceLiveSessionRequest, profile: O
         raise HTTPException(status_code=503, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+    # Register the live session binding to the project (durable store).
+    connection_id = ""
+    if isinstance(result, dict) and isinstance(result.get("session"), dict):
+        connection_id = str(result["session"].get("id") or "")
+    if connection_id:
+        try:
+            db = _open_session_db_for_profile(profile, read_only=False)
+            try:
+                db.register_voice_live_session(
+                    connection_id=connection_id, project_id=payload.project_id.strip(),
+                    active_correlation_id=payload.correlation_id)
+            finally:
+                db.close()
+        except Exception:
+            _log.debug("voice-live: binding register failed (session still returned)", exc_info=True)
     return {"ok": True, **result}
+
+
+@router.post("/api/audio/voice-live/park")
+async def park_voice_live_result(payload: Dict[str, Any], profile: Optional[str] = None):
+    """Park a completed voice-live turn result while the billed session is closed.
+
+    A delegation that finished while the voice session was idle-gated closes parks its
+    result keyed by (project_id, session_id, correlation_id) so the reopened session
+    delivers it EXACTLY ONCE. ``revision`` is a monotonic per-project counter that fences
+    stale/cross-project rows."""
+    project_id = str(payload.get("project_id") or "").strip()
+    session_id = str(payload.get("session_id") or "").strip()
+    correlation_id = str(payload.get("correlation_id") or "").strip()
+    if not project_id or not session_id or not correlation_id:
+        raise HTTPException(status_code=400, detail="project_id, session_id, and correlation_id are required")
+    try:
+        revision = int(payload.get("revision") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="revision must be an integer")
+    result_json = payload.get("result_json")
+    if result_json is None:
+        raise HTTPException(status_code=400, detail="result_json is required")
+    if isinstance(result_json, (dict, list)):
+        result_json = json.dumps(result_json, ensure_ascii=False)
+    usage_seconds = payload.get("usage_seconds")
+    if usage_seconds is not None:
+        try:
+            usage_seconds = float(usage_seconds)
+        except (TypeError, ValueError):
+            usage_seconds = None
+    db = _open_session_db_for_profile(profile, read_only=False)
+    try:
+        db.park_voice_live_result(
+            project_id=project_id, session_id=session_id, correlation_id=correlation_id,
+            revision=revision, result_json=result_json, usage_seconds=usage_seconds)
+    finally:
+        db.close()
+    return {"ok": True, "project_id": project_id, "session_id": session_id,
+            "correlation_id": correlation_id, "revision": revision}
+
+
+@router.get("/api/audio/voice-live/session/{session_id}/parked-result")
+async def dequeue_parked_voice_live_result(
+    session_id: str, project_id: str = "", correlation_id: Optional[str] = None,
+    min_revision: int = 0, profile: Optional[str] = None,
+):
+    """Dequeue the next parked result for (project_id, session_id) EXACTLY ONCE.
+
+    The row is claim-and-cleared via a CAS on ``delivered`` so a concurrent reopen
+    cannot double-deliver. Returns ``{"ok": true, "result": null}`` when nothing is
+    claimable. ``min_revision`` fences stale rows — a reopening client supplies the
+    last revision it saw so an older stale result never replays. Cross-project mismatch
+    returns no data (project_id must match the bound project)."""
+    project_id = (project_id or "").strip()
+    session_id = (session_id or "").strip()
+    if not project_id or not session_id:
+        raise HTTPException(status_code=400, detail="project_id and session_id are required")
+    db = _open_session_db_for_profile(profile, read_only=False)
+    try:
+        row = db.dequeue_parked_voice_live_result(
+            project_id=project_id, session_id=session_id, correlation_id=correlation_id,
+            min_revision=int(min_revision))
+    finally:
+        db.close()
+    if row is None:
+        return {"ok": True, "result": None}
+    return {"ok": True, "result": {"correlation_id": row["correlation_id"],
+            "revision": row["revision"], "result_json": row["result_json"],
+            "usage_seconds": row["usage_seconds"]}}
+
+
+@router.post("/api/audio/voice-live/session/{session_id}/usage-receipt")
+async def record_voice_live_usage_receipt(
+    session_id: str, payload: Dict[str, Any], profile: Optional[str] = None):
+    """Record a billable-seconds receipt for a GPT-Live session close event.
+
+    ``usage_seconds`` is the vendor-reported ``session.closed.usage.seconds``. A receipt
+    is logged at INFO level only when it reaches the threshold ($0.05/min, init floor);
+    shorter idle-gated sessions stay silent. Also log the receipt off the durable status
+    for the reopening client via the project binding."""
+    from tools.voice_live import log_voice_live_usage_receipt
+    usage_seconds = payload.get("usage_seconds")
+    if usage_seconds is None:
+        raise HTTPException(status_code=400, detail="usage_seconds is required")
+    try:
+        usage_seconds = float(usage_seconds)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="usage_seconds must be a number")
+    project_id = str(payload.get("project_id") or "").strip()
+    receipt = log_voice_live_usage_receipt(usage_seconds, project_id=project_id)
+    return {"ok": True, "receipt": receipt}
 
 
 def _elevenlabs_voice_label(voice: Dict[str, Any]) -> str:

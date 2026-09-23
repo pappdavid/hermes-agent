@@ -938,3 +938,148 @@ class SessionGatewayMixin:
                 "reclaim_stale_running_handoffs failed; stranded 'running' "
                 "handoff rows (if any) were left in place", exc_info=True)
             return []
+
+    # ── Voice-live project binding + async-result parking (#t_a26bfd78) ─────────
+
+    def register_voice_live_session(
+        self, *, connection_id: str, project_id: str, session_key: str = "",
+        active_correlation_id: Optional[str] = None,
+    ) -> None:
+        """Bind a live WebRTC session to a project + profile. Idempotent on
+        ``connection_id``: re-binding (reopen) updates the project/correlation but
+        preserves the creation timestamp so project session listings keep order."""
+        if not connection_id or not project_id:
+            return
+        now = time.time()
+        profile = self._own_profile_name() or ""
+        def _do(conn):
+            existing = conn.execute(
+                "SELECT created_at FROM voice_live_sessions WHERE connection_id = ?",
+                (connection_id,)).fetchone()
+            if existing is None:
+                conn.execute(
+                    """INSERT INTO voice_live_sessions
+                           (connection_id, project_id, profile, session_key,
+                            active_correlation_id, created_at, last_active_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (connection_id, project_id, profile, session_key,
+                     active_correlation_id, now, now))
+            else:
+                conn.execute(
+                    """UPDATE voice_live_sessions
+                          SET project_id = ?, profile = ?, session_key = ?,
+                              active_correlation_id = ?, last_active_at = ?
+                        WHERE connection_id = ?""",
+                    (project_id, profile, session_key, active_correlation_id, now,
+                     connection_id))
+        self._execute_write(_do)
+
+    def voice_live_binding_for_connection(self, connection_id: str) -> Optional[Dict[str, Any]]:
+        """The (project_id, profile, session_key, active_correlation_id) bound to a live
+        connection id, or None if it has never been registered."""
+        if not connection_id:
+            return None
+        row = self._read_one(
+            """SELECT project_id, profile, session_key, active_correlation_id
+                 FROM voice_live_sessions
+                WHERE connection_id = ?""",
+            (connection_id,))
+        if not row:
+            return None
+        return {
+            "project_id": row["project_id"], "profile": row["profile"],
+            "session_key": row["session_key"],
+            "active_correlation_id": row["active_correlation_id"]}
+
+    def active_voice_live_project(self, *, profile: str = "") -> Optional[str]:
+        """Most recently active project_id with an open GPT-Live session for *profile*
+        (empty string = this store's own profile), or None."""
+        conditions = []
+        params: list = []
+        if profile:
+            conditions.append("profile = ?")
+            params.append(profile)
+        query = "SELECT project_id FROM voice_live_sessions"
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " ORDER BY last_active_at DESC LIMIT 1"
+        row = self._read_one(query, tuple(params))
+        return row["project_id"] if row else None
+
+    def park_voice_live_result(
+        self, *, project_id: str, session_id: str, correlation_id: str,
+        revision: int, result_json: str, usage_seconds: Optional[float] = None,
+    ) -> None:
+        """Park a completed voice-live turn result keyed by (project_id, session_id,
+        correlation_id). ``revision`` is a monotonic per-project counter: a row whose
+        revision is <= the last delivered revision for that correlation is dropped
+        (stale / cross-project fence) rather than parked again."""
+        if not project_id or not session_id or not correlation_id:
+            return
+        now = time.time()
+        def _do(conn):
+            conn.execute(
+                """INSERT INTO voice_live_parking
+                       (project_id, session_id, correlation_id, revision,
+                        result_json, usage_seconds, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(project_id, session_id, correlation_id) DO UPDATE SET
+                       revision = excluded.revision,
+                       result_json = excluded.result_json,
+                       usage_seconds = excluded.usage_seconds,
+                       created_at = excluded.created_at
+                       WHERE excluded.revision > voice_live_parking.revision""",
+                (project_id, session_id, correlation_id, revision, result_json,
+                 usage_seconds, now))
+        self._execute_write(_do)
+
+    def dequeue_parked_voice_live_result(
+        self, *, project_id: str, session_id: str, correlation_id: Optional[str] = None,
+        min_revision: int = 0,
+    ) -> Optional[Dict[str, Any]]:
+        """Claim-and-return the next undelivered parked result for (project_id, session_id)
+        exactly once. CAS on ``delivered`` guarantees a concurrent reopen cannot double-deliver.
+        ``correlation_id`` selects a specific delegation; ``min_revision`` fences stale rows
+        (a reopening client supplies the revision it last saw, so an older stale result never
+        replays). Returns None when nothing claimable, or the row — the caller hands it to the
+        reopened voice session once and never re-reads."""
+        if not project_id or not session_id:
+            return None
+        def _do(conn):
+            # Pick the oldest undelivered row matching the correlation (or any) and revision floor.
+            where_clauses = ["project_id = ?", "session_id = ?", "delivered = 0", "revision > ?"]
+            where_params: list = [project_id, session_id, min_revision]
+            if correlation_id:
+                where_clauses.append("correlation_id = ?")
+                where_params.append(correlation_id)
+            query = (
+                "SELECT rowid, correlation_id, revision, result_json, usage_seconds "
+                "FROM voice_live_parking WHERE "
+                + " AND ".join(where_clauses)
+                + " ORDER BY created_at ASC LIMIT 1")
+            target = conn.execute(query, tuple(where_params)).fetchone()
+            if target is None:
+                return None
+            # CAS claim: only one winner transitions delivered 0 -> 1.
+            claimed = conn.execute(
+                """UPDATE voice_live_parking
+                      SET delivered = 1, delivered_at = ?
+                    WHERE rowid = ? AND delivered = 0""",
+                (time.time(), target["rowid"])).rowcount
+            if claimed == 0:
+                return None  # a sibling claimed it first
+            return {
+                "correlation_id": target["correlation_id"], "revision": target["revision"],
+                "result_json": target["result_json"],
+                "usage_seconds": target["usage_seconds"]}
+        return self._execute_write(_do) or None
+
+    def has_pending_parked_result(self, *, project_id: str, session_id: str) -> bool:
+        """Whether an undelivered parked result exists for (project_id, session_id)."""
+        if not project_id or not session_id:
+            return False
+        row = self._read_one(
+            """SELECT 1 FROM voice_live_parking
+                WHERE project_id = ? AND session_id = ? AND delivered = 0 LIMIT 1""",
+            (project_id, session_id))
+        return row is not None
